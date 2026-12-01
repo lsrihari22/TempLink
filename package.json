@@ -7,6 +7,7 @@
     "dev:be": "pnpm --filter backend dev",
     "build": "pnpm -r build",
     "cleanup": "pnpm --filter backend cleanup",
+    "e2e": "pnpm --filter e2e e2e",
     "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck"

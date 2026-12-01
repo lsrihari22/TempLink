@@ -45,5 +45,8 @@
 - Vitest + React Testing Library (jsdom): 38 tests for formatters, error messages, `useNow`, `FileUpload`, `LinkManager` (delete flow) and `FileDownload` (password flow). `pnpm test` now runs frontend and backend.
 - `.gitattributes`: LF line endings for all text files regardless of `core.autocrlf`.
 
+## Browser end-to-end tests (follow-up)
+- New `e2e/` package with Playwright: 5 tests in real Chromium (upload/share/download + limit, password, early delete, refresh, non-ASCII names). Starts its own backend/frontend on 3100/5174 against the test DB; `API_PROXY_TARGET` makes the Vite proxy target configurable. CI installs Chromium, runs `pnpm e2e`, and uploads the report on failure.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.
