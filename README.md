@@ -50,6 +50,9 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
   as a PDF. `ALLOWED_MIME` / `ALLOWED_EXTS` are checked against the claimed type early and the detected type after.
+- **My links**: the UI keeps every upload in the browser (localStorage, no account) and polls `POST /api/status` every
+  15 s while the tab is visible, so statuses update live and a pop-up announces each new download. 410 answers name the
+  real reason a share ended: `LIMIT_REACHED` (used up), `EXPIRED`, or `DELETED` (by the uploader).
 - **Cleanup job** (every `CLEANUP_INTERVAL_MS`) removes expired/used-up blobs, marks rows deleted, purges old rows
   (unless `CLEANUP_SOFT_DELETE_ONLY`), and sweeps abandoned uploads in `_tmp`. It skips files that started
   downloading within the grace window. Run manually with `pnpm cleanup`.
@@ -67,6 +70,7 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | `POST /api/file/:token/unlock`          | 401 `INVALID_PASSWORD`; returns `{ ticket, ticketExpiresAt, file }`  |
 | `GET /api/file/:token/download[?ticket]`| the file (one-file share) or a zip of all files with downloads left; 401 `PASSWORD_REQUIRED` |
 | `GET /api/file/:token/files/:fileId/download[?ticket]` | one file of the share; 410 `LIMIT_REACHED` if that file is used up |
+| `POST /api/status {tokens}`             | live status + per-file download counts of up to 50 shares (no names) |
 | `DELETE /api/file/:token {deleteKey}`   | uploader deletes early; 403 `FORBIDDEN` on a wrong key, 410 if gone  |
 
 Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.

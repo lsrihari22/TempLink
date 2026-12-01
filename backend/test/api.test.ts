@@ -199,7 +199,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(res.body.data.files[0].originalName, 'old-client.txt');
   });
 
-  it('the last allowed download deletes the share', async () => {
+  it('the last allowed download retires the share (and says why: limit reached)', async () => {
     const token = await uploadToken({ maxDownloads: '1' });
     assert.equal((await download(token)).status, 200);
 
@@ -210,7 +210,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
 
     const again = await download(token);
     assert.equal(again.status, 410);
-    assert.equal(again.body.error.code, 'DELETED');
+    assert.equal(again.body.error.code, 'LIMIT_REACHED'); // the reason, not just "deleted"
   });
 
   it('concurrent downloads never exceed maxDownloads', async () => {
@@ -382,6 +382,39 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.match(res.body.error.message, /too large together/);
     assert.equal(await prisma.share.count(), 0);
     await eventually(() => storedFiles().length === 0);
+  });
+
+  // ---------------------------------------------------------------- live status (My links)
+
+  it('POST /api/status reports several shares at once, without file names', async () => {
+    const a = (await upload({ maxDownloads: '2' }, THREE_FILES)).body.data;
+    const b = (await upload({ password: 'secret123' })).body.data;
+    const unknown = '0'.repeat(20);
+    assert.equal((await downloadOne(a.token, a.files[1].id)).status, 200);
+
+    const res = await request(app).post('/api/status').send({ tokens: [a.token, b.token, unknown, a.token] });
+    assert.equal(res.status, 200);
+    const [sa, sb, su, ...rest] = res.body.data.shares;
+    assert.equal(rest.length, 0); // duplicates collapsed
+    assert.equal(sa.status, 'active');
+    assert.equal(sa.maxDownloads, 2);
+    assert.deepEqual(sa.downloads, { [a.files[0].id]: 0, [a.files[1].id]: 1, [a.files[2].id]: 0 });
+    assert.equal(sb.status, 'active');
+    assert.equal(su.status, 'missing');
+    assert.ok(!JSON.stringify(res.body).includes('notes.txt')); // no names leak (b is password protected)
+
+    await remove(a.token, a.deleteKey);
+    const after = await request(app).post('/api/status').send({ tokens: [a.token] });
+    assert.equal(after.body.data.shares[0].status, 'deleted');
+  });
+
+  it('POST /api/status validates its input', async () => {
+    const tooMany = Array.from({ length: 51 }, (_, i) => i.toString(16).padStart(20, '0'));
+    for (const body of [{}, { tokens: 'abc' }, { tokens: ['not-a-token'] }, { tokens: tooMany }]) {
+      const res = await request(app).post('/api/status').send(body);
+      assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(body).slice(0, 40)}`);
+    }
+    assert.equal((await request(app).post('/api/status').send({ tokens: [] })).status, 200);
   });
 
   // ---------------------------------------------------------------- passwords
@@ -576,6 +609,19 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
   });
 
   // ---------------------------------------------------------------- cleanup job
+
+  it('a share removed after expiring still reports EXPIRED; a deleted one reports DELETED', async () => {
+    const expired = await uploadToken();
+    await prisma.share.update({ where: { token: expired }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await runCleanup(); // marks it deleted
+    const e = await info(expired);
+    assert.equal(e.status, 410);
+    assert.equal(e.body.error.code, 'EXPIRED');
+
+    const up = (await upload()).body.data;
+    await remove(up.token, up.deleteKey);
+    assert.equal((await info(up.token)).body.error.code, 'DELETED');
+  });
 
   it('cleanup job deletes expired shares and all their blobs', async () => {
     const token = await uploadToken({}, THREE_FILES);

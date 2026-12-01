@@ -27,6 +27,7 @@ export type ShareRecord = {
   expiresAt: Date;
   maxDownloads: number;
   isDeleted: boolean;
+  deletedAt: Date | null;
   passwordHash: string | null;
   deleteKeyHash: string | null;
   files: ShareFileRecord[];
@@ -60,10 +61,21 @@ export function fileAvailable(share: Pick<ShareRecord, 'maxDownloads'>, file: Pi
   return file.downloadCount < share.maxDownloads;
 }
 
-export function statusOf(s: Pick<ShareRecord, 'isDeleted' | 'expiresAt' | 'maxDownloads' | 'files'>): FileStatus {
-  if (s.isDeleted) return 'deleted';
+/**
+ * Why a share is (not) usable – reported as the *reason* it ended, not just "deleted", because shares
+ * are retired (isDeleted) for three different reasons: used up, expired, or deleted by the uploader.
+ */
+export function statusOf(
+  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'>,
+): FileStatus {
+  const usedUp = s.files.length > 0 && !s.files.some((f) => fileAvailable(s, f));
+  if (usedUp) return 'exhausted'; // every file's downloads are used (the share is retired right after)
+  if (s.isDeleted) {
+    // Removed by the cleanup job after it expired → "expired" is the honest reason.
+    const removedAfterExpiry = s.deletedAt !== null && s.deletedAt.getTime() >= s.expiresAt.getTime();
+    return removedAfterExpiry ? 'expired' : 'deleted';
+  }
   if (s.expiresAt.getTime() <= Date.now()) return 'expired';
-  if (!s.files.some((f) => fileAvailable(s, f))) return 'exhausted'; // every file used up
   return 'active';
 }
 
@@ -87,6 +99,7 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
     expiresAt: row.expiresAt,
     maxDownloads: row.maxDownloads,
     isDeleted: row.isDeleted,
+    deletedAt: row.deletedAt,
     passwordHash: row.passwordHash,
     deleteKeyHash: row.deleteKeyHash,
     files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
@@ -156,6 +169,13 @@ export async function create(input: {
 export async function get(token: string): Promise<ShareRecord | null> {
   const row = await prisma.share.findUnique({ where: { token }, include: { files: true } });
   return row ? mapShare(row) : null;
+}
+
+/** Several shares at once (unknown tokens are simply absent from the result). */
+export async function getMany(tokens: string[]): Promise<ShareRecord[]> {
+  if (tokens.length === 0) return [];
+  const rows = await prisma.share.findMany({ where: { token: { in: tokens } }, include: { files: true } });
+  return rows.map(mapShare);
 }
 
 /** Remember that a download is starting (the cleanup job won't delete files mid-stream). */

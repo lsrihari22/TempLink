@@ -23,6 +23,19 @@ export default {
         line: { DEFAULT: token('line'), strong: token('line-strong') }, // borders, rings
         hover: token('hover'), // hover backgrounds
       },
+      // Small, purposeful animations (all switched off for people who prefer reduced motion – see index.css).
+      keyframes: {
+        rise: { from: { opacity: '0', transform: 'translateY(8px)' }, to: { opacity: '1', transform: 'none' } },
+        pop: {
+          '0%': { opacity: '0', transform: 'scale(.4)' },
+          '60%': { opacity: '1', transform: 'scale(1.25)' },
+          '100%': { transform: 'scale(1)' },
+        },
+      },
+      animation: {
+        rise: 'rise .35s ease-out both',
+        pop: 'pop .5s ease-out .15s both',
+      },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
       },

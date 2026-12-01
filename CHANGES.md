@@ -67,5 +67,13 @@
 - `/info?ticket=` shows a locked share's files to whoever unlocked it. Cleanup job works per share and deletes all its blobs.
 - UI: pick/drop several files (add in steps, duplicates skipped, per-file + total limits), share panel lists files, download page with "Download all (.zip)" and a button per file. Accessibility fix: explicit `aria-label`s on per-file download and copy buttons.
 
+## My links, live alerts, polish (follow-up)
+- "My links": every upload from this browser with live status (Active · time left / Used up / Expired / Deleted), downloads, copy/open/delete, remove/clear ended. New `POST /api/status` (up to 50 tokens, counts only) polled every 15 s while the tab is visible.
+- Live pop-ups (toasts) when one of your files is downloaded; "Link copied" pop-ups.
+- Share panel: live download count, notice when the link has ended, "Send via" (system share sheet, or Email/WhatsApp).
+- "How it works" section; drop files anywhere on the page (overlay) or paste them with Ctrl+V; entrance/pop animations (respect reduced motion).
+- Status reports the real reason a share ended (used up / expired / deleted) instead of always "deleted".
+- Fix found by the browser tests: react-dropzone cancelled drops outside its zone, so page-wide drop did nothing.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).

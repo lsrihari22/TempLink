@@ -4,34 +4,24 @@ import { CircleCheck, ShieldCheck } from 'lucide-react'
 import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
+import MyLinks from './components/MyLinks'
+import HowItWorks from './components/HowItWorks'
 import Logo from './components/Logo'
 import ThemeToggle from './components/ThemeToggle'
 import Card from './components/ui/Card'
 import { buttonClasses } from './components/ui/styles'
+import { useShareStatuses, type DownloadEvent } from './hooks/useShareStatuses'
+import { useToast } from './hooks/useToast'
+import { loadHistoryState, saveHistoryState, MAX_HISTORY } from './utils/uploadHistory'
 import type { UploadData } from '@templink/shared/types'
-import { normalizeUpload } from './utils/share'
-
-const STORAGE_KEY = 'templink:lastUpload'
-
-function loadLastUpload(): UploadData | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const parsed = normalizeUpload(JSON.parse(raw)) // also converts entries saved by older versions
-    if (!parsed) return null
-    // Forget links that have already expired.
-    if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
-      localStorage.removeItem(STORAGE_KEY)
-      return null
-    }
-    return parsed
-  } catch {
-    return null
-  }
-}
 
 const App = () => {
-  const [lastUpload, setLastUpload] = useState<UploadData | null>(loadLastUpload)
+  const toast = useToast()
+  const [initial] = useState(loadHistoryState)
+  // Every upload from this browser, newest first ("My links"); persisted in localStorage.
+  const [history, setHistory] = useState<UploadData[]>(initial.history)
+  // The upload shown in the big share panel (the others are listed under "My links").
+  const [currentToken, setCurrentToken] = useState<string | null>(initial.currentToken)
   // File objects can't go into localStorage; they only live until a refresh (for the previews).
   const [lastFiles, setLastFiles] = useState<File[]>([])
   // Token of an upload made in this visit: its share panel scrolls into view once.
@@ -40,30 +30,57 @@ const App = () => {
   const location = useLocation()
   const prevPath = useRef(location.pathname)
 
-  // Coming back to "/" from a download page starts fresh.
+  // Coming back to "/" from a download page starts fresh (the last upload moves to "My links").
   useEffect(() => {
     if (location.pathname === '/' && prevPath.current !== '/') {
-      setLastUpload(null)
+      setCurrentToken(null)
       setLastFiles([])
       setDeletedName(null)
     }
     prevPath.current = location.pathname
   }, [location.pathname])
 
-  // Keep localStorage in sync (so a refresh preserves the share links).
+  useEffect(() => saveHistoryState({ history, currentToken }), [history, currentToken])
+
+  // Live status of every link + a pop-up whenever someone downloads one of your files.
+  const historyRef = useRef(history)
   useEffect(() => {
-    try {
-      if (lastUpload) localStorage.setItem(STORAGE_KEY, JSON.stringify(lastUpload))
-      else localStorage.removeItem(STORAGE_KEY)
-    } catch {
-      /* storage unavailable (private mode) - fine */
-    }
-  }, [lastUpload])
+    historyRef.current = history
+  })
+  const { statuses, refresh } = useShareStatuses(
+    history.map((h) => h.token),
+    {
+      onDownload: ({ token, fileId, count, share }: DownloadEvent) => {
+        const entry = historyRef.current.find((h) => h.token === token)
+        const name = entry?.files.find((f) => f.id === fileId)?.originalName ?? 'One of your files'
+        toast({
+          tone: 'info',
+          title: `${name} was just downloaded`,
+          description: share.maxDownloads ? `${count} of ${share.maxDownloads} downloads used` : undefined,
+        })
+      },
+    },
+  )
+
+  const current = history.find((h) => h.token === currentToken) ?? null
+  const others = history.filter((h) => h.token !== currentToken)
+
+  function handleUploaded(data: UploadData, files: File[]) {
+    setDeletedName(null)
+    setHistory((h) => [data, ...h.filter((x) => x.token !== data.token)].slice(0, MAX_HISTORY))
+    setCurrentToken(data.token)
+    setLastFiles(files)
+    setFreshToken(data.token)
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 pb-6 pt-8 sm:px-6">
-        <Link to="/" aria-label="TempLink home" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600">
+        <Link
+          to="/"
+          aria-label="TempLink home"
+          className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600"
+        >
           <Logo />
         </Link>
         <div className="flex items-center gap-2">
@@ -81,35 +98,43 @@ const App = () => {
             path="/"
             element={
               <div className="space-y-6">
-                <FileUpload
-                  onSuccess={(data, files) => {
-                    setDeletedName(null)
-                    setLastUpload(data)
-                    setLastFiles(files)
-                    setFreshToken(data.token)
-                  }}
-                />
+                <FileUpload onSuccess={handleUploaded} />
                 {deletedName && (
                   <p
-                    className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-500/30"
+                    className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30"
                     role="status"
                   >
-                    <CircleCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    “{deletedName}” was deleted. Its link no longer works.
+                    <CircleCheck className="h-4 w-4 shrink-0" aria-hidden="true" />“{deletedName}” was deleted. Its link no
+                    longer works.
                   </p>
                 )}
-                {/* key: a new upload gets a fresh LinkManager (resets QR/delete state, scrolls once). */}
-                <LinkManager
-                  key={lastUpload?.token ?? 'none'}
-                  upload={lastUpload}
-                  files={lastFiles}
-                  scrollIntoViewOnMount={lastUpload !== null && lastUpload.token === freshToken}
-                  onDeleted={(name) => {
-                    setLastUpload(null)
-                    setLastFiles([])
-                    setDeletedName(name)
+                {current && (
+                  // key: a new upload gets a fresh panel (resets QR/delete state, scrolls once).
+                  <LinkManager
+                    key={current.token}
+                    upload={current}
+                    files={current.token === freshToken ? lastFiles : []}
+                    scrollIntoViewOnMount={current.token === freshToken}
+                    status={statuses[current.token]}
+                    onDeleted={(title) => {
+                      setCurrentToken(null)
+                      setLastFiles([])
+                      setDeletedName(title)
+                      refresh()
+                    }}
+                  />
+                )}
+                <MyLinks
+                  entries={others}
+                  statuses={statuses}
+                  onRemove={(token) => setHistory((h) => h.filter((x) => x.token !== token))}
+                  onClearEnded={(tokens) => setHistory((h) => h.filter((x) => !tokens.includes(x.token)))}
+                  onDeleted={(_token, title) => {
+                    toast({ title: `“${title}” was deleted`, description: 'Its link no longer works.' })
+                    refresh()
                   }}
                 />
+                <HowItWorks />
               </div>
             }
           />
@@ -128,9 +153,7 @@ const App = () => {
         </Routes>
       </main>
 
-      <footer className="pb-8 text-center text-xs text-fg-muted">
-        TempLink · files are deleted when their link expires
-      </footer>
+      <footer className="pb-8 text-center text-xs text-fg-muted">TempLink · files are deleted when their link expires</footer>
     </div>
   )
 }

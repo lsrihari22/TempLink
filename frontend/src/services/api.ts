@@ -4,6 +4,7 @@ import type {
   FileInfoResponse,
   FileUploadResponse,
   PublicConfigResponse,
+  StatusResponse,
   UnlockResponse,
 } from '@templink/shared/types'
 
@@ -49,6 +50,12 @@ export async function unlock(token: string, password: string): Promise<UnlockRes
 /** Uploader-only: delete the file early using the secret key returned by the upload. */
 export async function deleteFile(token: string, deleteKey: string): Promise<DeleteResponse> {
   const res = await client.delete<DeleteResponse>(`/file/${token}`, { data: { deleteKey } })
+  return res.data
+}
+
+/** Live status of several shares in one request (polled by "My links"). */
+export async function getStatuses(tokens: string[]): Promise<StatusResponse> {
+  const res = await client.post<StatusResponse>('/status', { tokens })
   return res.data
 }
 

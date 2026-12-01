@@ -42,7 +42,8 @@ export default defineConfig({
       url: BASE_URL,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { API_PROXY_TARGET: `http://localhost:${API_PORT}` },
+      // Fast live-status polling (normally 15 s) so the 'download alert' test doesn't wait long.
+      env: { API_PROXY_TARGET: `http://localhost:${API_PORT}`, VITE_STATUS_POLL_MS: '1000' },
     },
   ],
 })

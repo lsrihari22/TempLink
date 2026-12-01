@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UploadData } from '@templink/shared/types'
+import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import * as api from '../services/api'
 import LinkManager from './LinkManager'
 
@@ -34,7 +34,7 @@ function makeUpload(overrides: Partial<UploadData> = {}): UploadData {
   }
 }
 
-type Extra = { files?: File[]; scrollIntoViewOnMount?: boolean }
+type Extra = { files?: File[]; scrollIntoViewOnMount?: boolean; status?: ShareStatusItem }
 
 function renderManager(upload: UploadData | null, extra: Extra = {}, onDeleted = vi.fn()) {
   render(
@@ -114,6 +114,23 @@ describe('LinkManager', () => {
     await user.click(screen.getByRole('button', { name: 'Delete this file now' }))
     await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
     expect(onDeleted).toHaveBeenCalledWith('2 files')
+  })
+
+  it('shows live downloads, and warns once the link has ended', () => {
+    const live: ShareStatusItem = { token: TOKEN, status: 'active', expiresAt: null, maxDownloads: 3, downloads: { f1: 2 } }
+    renderManager(makeUpload(), { status: live })
+    expect(screen.getByText('Downloaded 2 times')).toBeInTheDocument()
+    expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument()
+    cleanup()
+
+    renderManager(makeUpload(), { status: { ...live, status: 'exhausted' } })
+    expect(screen.getByText('All downloads have been used – this link no longer works.')).toBeInTheDocument()
+  })
+
+  it('offers ways to send the link', () => {
+    renderManager(makeUpload())
+    expect(screen.getByText('Send via')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Email' })).toBeInTheDocument() // jsdom has no system share sheet
   })
 
   it('scrolls itself into view only when asked (fresh upload)', () => {

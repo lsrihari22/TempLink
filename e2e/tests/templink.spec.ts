@@ -200,6 +200,53 @@ test('share links survive a page refresh', async ({ page }) => {
   await expect(page.getByRole('link', { name: shareUrl })).toBeVisible()
 })
 
+test('"My links" keeps earlier uploads and announces downloads live', async ({ page, context }) => {
+  const firstUrl = await uploadFile(page, { name: 'first.txt', content: 'one', maxDownloads: '1' })
+  await uploadFile(page, { name: 'second.txt', content: 'two' })
+
+  // The newest upload is in the share panel; the earlier one moved to "My links".
+  await expect(page.getByRole('region', { name: 'Share your file' }).getByRole('heading', { name: 'second.txt' })).toBeVisible()
+  const myLinks = page.getByRole('list', { name: 'My links' })
+  const firstRow = myLinks.getByRole('listitem').filter({ hasText: 'first.txt' })
+  await expect(firstRow.getByText(/Active · /)).toBeVisible()
+
+  // A recipient (another tab) downloads first.txt…
+  const recipient = await context.newPage()
+  await recipient.goto(firstUrl)
+  expect((await downloadFile(recipient)).text).toBe('one')
+  await recipient.close()
+
+  // …and the uploader's page notices within a poll or two.
+  await page.bringToFront()
+  await expect(page.getByText('first.txt was just downloaded')).toBeVisible({ timeout: 10_000 })
+  await expect(firstRow.getByText('Used up')).toBeVisible({ timeout: 10_000 })
+  await firstRow.getByRole('button', { name: 'Remove first.txt from the list' }).click()
+  await expect(myLinks).toHaveCount(0) // list gone: no earlier links left
+})
+
+test('files can be dropped anywhere on the page', async ({ page }) => {
+  await page.goto('/')
+  const dataTransfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['dropped'], 'dropped.txt', { type: 'text/plain' }))
+    return dt
+  })
+  await page.dispatchEvent('footer', 'dragenter', { dataTransfer })
+  await expect(page.getByText('Drop files to add them')).toBeVisible()
+  await page.dispatchEvent('footer', 'drop', { dataTransfer })
+  await expect(page.getByText('Drop files to add them')).toBeHidden()
+  await expect(page.getByText('dropped.txt', { exact: true })).toBeVisible()
+})
+
+test('the share panel offers ways to send the link, and the home page explains itself', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible()
+  await uploadFile(page)
+  await expect(page.getByText('Send via')).toBeVisible()
+  // System share sheet where the browser has one, otherwise Email/WhatsApp links.
+  await expect(page.getByRole('button', { name: 'Share…' }).or(page.getByRole('link', { name: 'Email' }))).toBeVisible()
+})
+
 test('non-English file names survive the round trip', async ({ page }) => {
   const shareUrl = await uploadFile(page, { name: 'résumé.txt', content: 'bonjour' })
   await page.goto(shareUrl)
