@@ -42,13 +42,16 @@ let blobExists: (storageKey: string) => Promise<boolean>;
 
 const TEXT = 'hello world';
 
-type UploadOptions = { name?: string; content?: string };
+type UploadOptions = { name?: string; content?: string | Buffer; contentType?: string };
 
 /** POST /api/upload with a small text file plus optional form fields. */
 function upload(fields: Record<string, string> = {}, opts: UploadOptions = {}) {
   let req = request(app)
     .post('/api/upload')
-    .attach('file', Buffer.from(opts.content ?? TEXT), { filename: opts.name ?? 'hello.txt', contentType: 'text/plain' });
+    .attach('file', typeof opts.content === 'string' || opts.content === undefined ? Buffer.from(opts.content ?? TEXT) : opts.content, {
+      filename: opts.name ?? 'hello.txt',
+      contentType: opts.contentType ?? 'text/plain',
+    });
   for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
   return req;
 }
@@ -333,6 +336,30 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     // ASCII fallback for old clients + RFC 5987 UTF-8 version for modern browsers.
     assert.match(dl.headers['content-disposition'], /filename="r_sum_\.txt"/);
     assert.match(dl.headers['content-disposition'], /filename\*=UTF-8''r%C3%A9sum%C3%A9\.txt/);
+  });
+
+  it('the real file type comes from the bytes, not the browser', async () => {
+    // A genuine 1x1 PNG uploaded with a wrong claimed type.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const token = await uploadToken({}, { name: 'pixel.png', content: png, contentType: 'text/plain' });
+    assert.equal((await info(token)).body.data.mimeType, 'image/png');
+    const dl = await download(token);
+    assert.match(dl.headers['content-type'], /^image\/png/);
+  });
+
+  it('an executable disguised as a PDF is stored with its real type', async () => {
+    const exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200)]); // Windows .exe header
+    const up = await upload({}, { name: 'invoice.pdf', content: exe, contentType: 'application/pdf' });
+    assert.equal(up.status, 200);
+    assert.equal(up.body.data.file.mimeType, 'application/x-msdownload');
+  });
+
+  it('text formats (no magic bytes) keep the claimed type', async () => {
+    const token = await uploadToken({}, { name: 'data.csv', content: 'a,b\n1,2\n', contentType: 'text/csv' });
+    assert.equal((await info(token)).body.data.mimeType, 'text/csv');
   });
 
   it('cleanup job deletes expired files and their blobs', async () => {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { env } from '../env.js';
 import { storageService } from '../services/storageService.js';
+import { isAllowedType } from './fileType.js';
 
 // Uploads land in the storage tmp folder first (same filesystem as final storage, so the
 // later rename is atomic). Leftovers are swept by the cleanup job.
@@ -23,13 +24,8 @@ export function fixFilenameEncoding(name: string): string {
 
 const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   file.originalname = fixFilenameEncoding(file.originalname || '');
-  const mime = String(file.mimetype || '').toLowerCase();
-  const ext = path.extname(file.originalname || '').toLowerCase();
-
-  const mimeAllowed = env.ALLOWED_MIME_SET ? env.ALLOWED_MIME_SET.has(mime) : true;
-  const extAllowed = env.ALLOWED_EXT_SET ? env.ALLOWED_EXT_SET.has(ext) : true;
-
-  if (!mimeAllowed || !extAllowed) {
+  // Early check on the *claimed* type; resolveFileType re-checks the real bytes after saving.
+  if (!isAllowedType(String(file.mimetype || ''), path.extname(file.originalname || ''))) {
     // Shaped like a MulterError so the global error handler turns it into a 400.
     const err = Object.assign(new Error('Invalid file type'), { name: 'MulterError', code: 'INVALID_FILE_TYPE' });
     return cb(err);

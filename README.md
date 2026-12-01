@@ -43,6 +43,8 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
   rate-limited per client + token. Name/size of a locked file are hidden until unlocked.
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
+- **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
+  as a PDF. `ALLOWED_MIME` / `ALLOWED_EXTS` are checked against the claimed type early and the detected type after.
 - **Cleanup job** (every `CLEANUP_INTERVAL_MS`) removes expired/used-up blobs, marks rows deleted, purges old rows
   (unless `CLEANUP_SOFT_DELETE_ONLY`), and sweeps abandoned uploads in `_tmp`. It skips files that started
   downloading within the grace window. Run manually with `pnpm cleanup`.
@@ -81,5 +83,6 @@ non-ASCII filenames, and the cleanup job. The test database is **wiped before ev
 - Storage is local disk only (`STORAGE_TYPE=s3` is reserved and fails fast). The adapter interface is ready for S3.
 - Rate limiter and cleanup job are per-process: before running several instances use a Redis store and a DB lock
   (e.g. `FOR UPDATE SKIP LOCKED`) for cleanup.
-- No virus scanning; MIME type is client-supplied.
+- No virus scanning. The stored MIME type is detected from the file's bytes for binary formats (`file-type`);
+  text formats (txt, csv, html…) have no signature, so the browser's claim is kept for them.
 - No browser end-to-end tests yet (API integration tests and unit tests exist; UI is untested).

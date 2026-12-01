@@ -37,5 +37,9 @@
 - Live "time left" countdowns on the share panel and download page (`useNow` hook, `formatTimeLeft`); the download page re-checks the server when the countdown hits zero, and shows how long an unlock ticket stays valid.
 - QR code for the share link (`qrcode`, generated in the browser), with a hint that `localhost` links only work on the same computer.
 
+## Real file-type detection (follow-up)
+- After upload, the first bytes are inspected with `file-type`; recognised formats are stored/served with the detected MIME type instead of the browser's claim (an `.exe` labelled `application/pdf` is stored as `application/x-msdownload`). Text formats keep the claimed type.
+- `ALLOWED_MIME` / `ALLOWED_EXTS` re-checked against the detected type (`resolveFileType` middleware, shared `isAllowedType`).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.

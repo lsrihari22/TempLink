@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import express from 'express';
 import type { Request, Response } from 'express';
 import upload from '../middleware/upload.js';
+import { resolveFileType } from '../middleware/fileType.js';
 import { validateUploadOptions, type ValidatedUpload } from '../middleware/validation.js';
 import { generateToken } from '../utils/token.js';
 import { hashPassword } from '../utils/password.js';
@@ -13,12 +14,14 @@ import { sendError } from '../utils/http.js';
 
 const router = express.Router();
 
-router.post('/upload', upload.single('file'), validateUploadOptions, async (req: Request, res: Response) => {
+router.post('/upload', upload.single('file'), validateUploadOptions, resolveFileType, async (req: Request, res: Response) => {
   const f = req.file;
   if (!f) {
     return sendError(res, 400, 'BAD_REQUEST', 'No file uploaded');
   }
   const validated = (res.locals.validatedUpload ?? {}) as ValidatedUpload;
+  // Real type from the file's bytes when recognisable, else the browser's claim (see resolveFileType).
+  const mimeType = (res.locals.mimeType as string | undefined) ?? f.mimetype;
   let storageKey: string | null = null;
 
   try {
@@ -29,7 +32,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
     const saved = await storageService.saveFromDisk(f.path, {
       token,
       originalName: f.originalname,
-      mimeType: f.mimetype,
+      mimeType,
     });
     storageKey = saved.storageKey;
 
@@ -37,7 +40,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
       token,
       storageKey: saved.storageKey,
       originalName: f.originalname,
-      mimeType: f.mimetype,
+      mimeType,
       size: saved.size ?? f.size,
       expiresAt: validated.expiresAt,
       maxDownloads: validated.maxDownloads,
@@ -54,7 +57,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
       data: {
         token,
         links: { relative, absolute },
-        file: { originalName: f.originalname, mimeType: f.mimetype, size: record.size },
+        file: { originalName: f.originalname, mimeType, size: record.size },
         expiresAt: record.expiresAt,
         maxDownloads: record.maxDownloads,
         passwordProtected: record.passwordHash !== null,
