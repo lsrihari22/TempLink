@@ -1,8 +1,8 @@
-import fs from 'node:fs';
 import express from 'express';
 import type { Request, Response } from 'express';
-import upload from '../middleware/upload.js';
+import { uploadFields } from '../middleware/upload.js';
 import { resolveFileType } from '../middleware/fileType.js';
+import { discardUploadedFiles, uploadedFiles } from '../middleware/uploadedFiles.js';
 import { validateUploadOptions, type ValidatedUpload } from '../middleware/validation.js';
 import { generateToken } from '../utils/token.js';
 import { hashPassword } from '../utils/password.js';
@@ -14,34 +14,42 @@ import { sendError } from '../utils/http.js';
 
 const router = express.Router();
 
-router.post('/upload', upload.single('file'), validateUploadOptions, resolveFileType, async (req: Request, res: Response) => {
-  const f = req.file;
-  if (!f) {
+const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+
+// POST /api/upload  multipart: files (1..MAX_FILES, repeatable field), maxDownloads?, password?,
+//                              expiresAt? | expiresInHours?
+// All files go behind ONE link (a "share").
+router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, async (req: Request, res: Response) => {
+  const files = uploadedFiles(req);
+  if (files.length === 0) {
     return sendError(res, 400, 'BAD_REQUEST', 'No file uploaded');
   }
+  const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+  if (totalSize > env.MAX_TOTAL_SIZE_BYTES) {
+    discardUploadedFiles(req);
+    return sendError(res, 400, 'INVALID_FILE', `Files are too large together (max ${mb(env.MAX_TOTAL_SIZE_BYTES)} MB in total)`);
+  }
+
   const validated = (res.locals.validatedUpload ?? {}) as ValidatedUpload;
-  // Real type from the file's bytes when recognisable, else the browser's claim (see resolveFileType).
-  const mimeType = (res.locals.mimeType as string | undefined) ?? f.mimetype;
-  let storageKey: string | null = null;
+  // Real types from the files' bytes where recognisable (see resolveFileType), in upload order.
+  const mimeTypes = (res.locals.mimeTypes as string[] | undefined) ?? files.map((f) => f.mimetype);
+  const savedKeys: string[] = [];
 
   try {
     const passwordHash = validated.password ? await hashPassword(validated.password) : null;
     const token = generateToken();
     const deleteKey = generateDeleteKey(); // returned once; only its hash is stored
 
-    const saved = await storageService.saveFromDisk(f.path, {
-      token,
-      originalName: f.originalname,
-      mimeType,
-    });
-    storageKey = saved.storageKey;
+    const newFiles: fileService.NewShareFile[] = [];
+    for (const [index, f] of files.entries()) {
+      const saved = await storageService.saveFromDisk(f.path, { token, originalName: f.originalname, index });
+      savedKeys.push(saved.storageKey);
+      newFiles.push({ originalName: f.originalname, mimeType: mimeTypes[index], size: saved.size ?? f.size, storageKey: saved.storageKey });
+    }
 
-    const record = await fileService.create({
+    const share = await fileService.create({
       token,
-      storageKey: saved.storageKey,
-      originalName: f.originalname,
-      mimeType,
-      size: saved.size ?? f.size,
+      files: newFiles,
       expiresAt: validated.expiresAt,
       maxDownloads: validated.maxDownloads,
       passwordHash,
@@ -57,17 +65,18 @@ router.post('/upload', upload.single('file'), validateUploadOptions, resolveFile
       data: {
         token,
         links: { relative, absolute },
-        file: { originalName: f.originalname, mimeType, size: record.size },
-        expiresAt: record.expiresAt,
-        maxDownloads: record.maxDownloads,
-        passwordProtected: record.passwordHash !== null,
+        files: share.files.map((f) => ({ id: f.id, originalName: f.originalName, mimeType: f.mimeType, size: f.size })),
+        totalSize: share.files.reduce((sum, f) => sum + f.size, 0),
+        expiresAt: share.expiresAt,
+        maxDownloads: share.maxDownloads,
+        passwordProtected: share.passwordHash !== null,
         deleteKey,
       },
     });
   } catch (err) {
-    // Don't leave orphaned blobs behind if anything after multer failed.
-    if (storageKey) await storageService.delete(storageKey).catch(() => {});
-    else await fs.promises.unlink(f.path).catch(() => {});
+    // Don't leave orphaned blobs behind: remove what was already moved, and any tmp files left.
+    await Promise.all(savedKeys.map((key) => storageService.delete(key).catch(() => {})));
+    discardUploadedFiles(req);
     throw err; // Express 5 forwards rejected async handlers to the error middleware
   }
 });

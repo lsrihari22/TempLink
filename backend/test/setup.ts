@@ -17,3 +17,6 @@ process.env.RATE_LIMIT_DOWNLOAD = '10000';
 process.env.RATE_LIMIT_UNLOCK = '10';
 process.env.CLEANUP_ENABLED = 'false';
 process.env.DB_LOG_QUERIES = 'false';
+// Multi-file limits: 10 files, but only 1 MB in total, so the combined-size rule is easy to test.
+process.env.MAX_FILES = '10';
+process.env.MAX_TOTAL_SIZE_MB = '1';

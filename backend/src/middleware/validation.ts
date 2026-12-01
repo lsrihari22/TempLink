@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
 import { env } from '../env.js';
 import { TOKEN_REGEX } from '../utils/token.js';
+import { discardUploadedFiles } from './uploadedFiles.js';
 
 export type ValidatedUpload = {
   expiresAt?: Date;
@@ -11,12 +11,6 @@ export type ValidatedUpload = {
 
 function badRequest(res: Response, message: string) {
   return res.status(400).json({ error: { code: 'BAD_REQUEST', message } });
-}
-
-/** Multer has already written the file to disk by the time options are validated; remove it on failure. */
-export function discardUploadedFile(req: Request) {
-  const p = req.file?.path; // `req.file` is typed by @types/multer
-  if (p) fs.promises.unlink(p).catch(() => {});
 }
 
 export function validateTokenParam(req: Request, res: Response, next: NextFunction) {
@@ -86,7 +80,7 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
 export function validateUploadOptions(req: Request, res: Response, next: NextFunction) {
   const parsed = parseUploadOptions((req.body ?? {}) as Record<string, unknown>);
   if (!parsed.ok) {
-    discardUploadedFile(req);
+    discardUploadedFiles(req); // multer already wrote them to disk
     return badRequest(res, parsed.message);
   }
   res.locals.validatedUpload = parsed.value;

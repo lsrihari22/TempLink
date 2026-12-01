@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Download, Hourglass, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { Download, FileArchive, Hourglass, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-import type { FileInfoData } from '@templink/shared/types'
-import { downloadUrl, getInfo, unlock } from '../services/api'
+import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
+import { downloadUrl, fileDownloadUrl, getInfo, unlock } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
+import { shareTitle } from '../utils/share'
 import { useNow } from '../hooks/useNow'
 import FilePreview from './FilePreview'
+import PasswordInput from './PasswordInput'
 import Button from './ui/Button'
 import Card from './ui/Card'
-import { buttonClasses, inputClasses } from './ui/styles'
+import { buttonClasses } from './ui/styles'
 
 const TOKEN_REGEX = /^[a-f0-9]{20}$/i
 
@@ -21,7 +23,7 @@ type InfoState =
   | { status: 'success'; data: FileInfoData }
   | { status: 'error'; error: UiError }
 
-type Unlocked = { ticket: string; expiresAt: number; file: FileInfoData }
+type Unlocked = { ticket: string; expiresAt: number; share: FileInfoData }
 
 export default function FileDownload() {
   const token = useParams<{ token: string }>().token?.trim() ?? ''
@@ -33,11 +35,13 @@ export default function FileDownload() {
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<UiError | null>(null)
   const now = useNow(1000)
+  // The unlock ticket, if any: sent with /info so a password-protected share shows fresh file details.
+  const ticketRef = useRef<string | undefined>(undefined)
 
   const fetchInfo = useCallback(() => {
     if (!validToken) return () => {}
     let cancelled = false
-    getInfo(token)
+    getInfo(token, ticketRef.current)
       .then((res) => {
         if (cancelled) return
         setInfo('error' in res ? { status: 'error', error: res.error } : { status: 'success', data: res.data })
@@ -51,6 +55,7 @@ export default function FileDownload() {
   }, [token, validToken])
 
   useEffect(() => {
+    ticketRef.current = undefined
     setInfo({ status: 'loading' })
     setUnlocked(null)
     setPassword('')
@@ -66,6 +71,9 @@ export default function FileDownload() {
     if (expired) return fetchInfo()
   }, [expired, fetchInfo])
 
+  /** After a download starts, refresh the counts shortly afterwards. */
+  const refreshSoon = () => window.setTimeout(fetchInfo, 1500)
+
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (unlocking || !password) return
@@ -75,12 +83,13 @@ export default function FileDownload() {
       const res = await unlock(token, password)
       if ('error' in res) {
         setUnlockError(res.error)
-        // The file may have expired / been used up while the form was open.
+        // The share may have expired / been used up while the form was open.
         if (res.error.code !== 'INVALID_PASSWORD' && res.error.code !== 'RATE_LIMITED') {
           setInfo({ status: 'error', error: res.error })
         }
       } else {
-        setUnlocked({ ticket: res.data.ticket, expiresAt: new Date(res.data.ticketExpiresAt).getTime(), file: res.data.file })
+        ticketRef.current = res.data.ticket // later /info calls show the full details again
+        setUnlocked({ ticket: res.data.ticket, expiresAt: new Date(res.data.ticketExpiresAt).getTime(), share: res.data.share })
         setPassword('')
       }
     } catch {
@@ -132,41 +141,42 @@ export default function FileDownload() {
   }
 
   const ticketValid = unlocked !== null && unlocked.expiresAt > now
-  const details = ticketValid ? unlocked.file : info.data
+  // Prefer the latest /info answer (fresh counts); it has the file details once a valid ticket is sent.
+  const details = ticketValid && info.data.files.length === 0 ? unlocked.share : info.data
   const timeLeft = formatTimeLeft(new Date(details.expiresAt).getTime() - now)
 
   // Locked: ask for the password first.
   if (details.passwordProtected && !ticketValid) {
+    const count = info.data.fileCount
     return (
       <Card className="mx-auto max-w-xl space-y-6">
         <div className="flex items-start gap-4">
           <FilePreview locked size="lg" />
           <div>
-            <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Protected file</p>
+            <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Protected {count === 1 ? 'file' : `· ${count} files`}</p>
             <h1 className="text-2xl font-semibold tracking-tight text-fg">Password required</h1>
             <p className="mt-1 text-sm text-fg-muted">
-              Enter the password the sender gave you. {info.data.remainingDownloads} of {info.data.maxDownloads} downloads
-              left · expires in {timeLeft}.
+              Enter the password the sender gave you. Expires in {timeLeft}.
             </p>
           </div>
         </div>
         {unlocked && (
-          <p className="rounded-lg bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
             Your unlock expired. Enter the password again.
           </p>
         )}
         <form className="space-y-3" onSubmit={handleUnlock}>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="password"
-              autoComplete="off"
-              autoFocus
-              className={inputClasses}
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-label="Password"
-            />
+            <div className="flex-1">
+              <PasswordInput
+                autoComplete="off"
+                autoFocus
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                aria-label="Password"
+              />
+            </div>
             <Button type="submit" disabled={!password} loading={unlocking} className="sm:w-32">
               {unlocking ? 'Checking…' : 'Unlock'}
             </Button>
@@ -181,36 +191,56 @@ export default function FileDownload() {
     )
   }
 
-  const href = downloadUrl(token, ticketValid ? unlocked.ticket : undefined)
+  const ticket = ticketValid ? unlocked.ticket : undefined
+  const files = details.files
+  const multiple = files.length > 1
+  const title = shareTitle(files)
+  const anyLeft = files.some((f) => f.remainingDownloads > 0)
 
   return (
     <Card className="mx-auto max-w-xl space-y-6">
       <div className="flex items-start gap-4">
-        <FilePreview name={details.originalName} mimeType={details.mimeType} size="lg" />
+        {multiple ? (
+          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-line dark:bg-brand-500/10 dark:text-brand-400">
+            <FileArchive className="h-7 w-7" aria-hidden="true" />
+          </span>
+        ) : (
+          <FilePreview name={files[0].originalName} mimeType={files[0].mimeType} size="lg" />
+        )}
         <div className="min-w-0">
-          <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Someone shared a file with you</p>
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-fg" title={details.originalName ?? ''}>
-            {details.originalName}
+          <p className="text-sm font-medium text-brand-600 dark:text-brand-400">
+            Someone shared {multiple ? `${files.length} files` : 'a file'} with you
+          </p>
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-fg" title={title}>
+            {title}
           </h1>
         </div>
       </div>
 
       <dl className="grid grid-cols-3 gap-3">
-        <Stat label="Size" value={formatBytes(details.size)} />
+        <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
-        <Stat label="Downloads left" value={`${info.data.remainingDownloads} of ${info.data.maxDownloads}`} />
+        {multiple ? (
+          <Stat label="Downloads" value={`${details.maxDownloads} per file`} />
+        ) : (
+          <Stat label="Downloads left" value={`${files[0].remainingDownloads} of ${details.maxDownloads}`} />
+        )}
       </dl>
 
       <div className="space-y-2">
-        <a
-          className={buttonClasses('primary', 'lg', 'w-full')}
-          href={href}
-          // Refresh the remaining count shortly after the browser starts the download.
-          onClick={() => window.setTimeout(fetchInfo, 1500)}
-        >
-          <Download className="h-5 w-5" aria-hidden="true" />
-          Download file
-        </a>
+        {anyLeft ? (
+          <a className={buttonClasses('primary', 'lg', 'w-full')} href={downloadUrl(token, ticket)} onClick={refreshSoon}>
+            <Download className="h-5 w-5" aria-hidden="true" />
+            {multiple ? 'Download all (.zip)' : 'Download file'}
+          </a>
+        ) : (
+          <p className="rounded-lg bg-surface-muted px-3 py-3 text-center text-sm text-fg-muted ring-1 ring-inset ring-line">
+            All downloads have been used.
+          </p>
+        )}
+        {multiple && anyLeft && files.some((f) => f.remainingDownloads === 0) && (
+          <p className="text-center text-xs text-fg-muted">The zip contains only the files that still have downloads left.</p>
+        )}
         {ticketValid && (
           <p className="text-center text-xs text-fg-muted">
             Unlocked for {formatTimeLeft(unlocked.expiresAt - now)}, then the password is needed again.
@@ -218,13 +248,47 @@ export default function FileDownload() {
         )}
       </div>
 
+      {multiple && (
+        <ul className="divide-y divide-line rounded-xl ring-1 ring-inset ring-line" aria-label="Files">
+          {files.map((f) => (
+            <FileRow key={f.id} file={f} max={details.maxDownloads} href={fileDownloadUrl(token, f.id, ticket)} onDownload={refreshSoon} />
+          ))}
+        </ul>
+      )}
+
       <p className="border-t border-line pt-5 text-center text-sm text-fg-muted">
         Want to share something yourself?{' '}
-        <Link className="font-medium text-brand-600 dark:text-brand-400 hover:underline" to="/">
-          Upload a file
+        <Link className="font-medium text-brand-600 hover:underline dark:text-brand-400" to="/">
+          Upload files
         </Link>
       </p>
     </Card>
+  )
+}
+
+function FileRow({ file, max, href, onDownload }: { file: FileInfoItem; max: number; href: string; onDownload: () => void }) {
+  const left = file.remainingDownloads
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <FilePreview name={file.originalName} mimeType={file.mimeType} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-fg" title={file.originalName}>
+          {file.originalName}
+        </p>
+        <p className="text-xs text-fg-muted">
+          {formatBytes(file.size)} · {left > 0 ? `${left} of ${max} downloads left` : 'no downloads left'}
+        </p>
+      </div>
+      {left > 0 ? (
+        // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
+        <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Download
+        </a>
+      ) : (
+        <span className="text-xs font-medium text-fg-muted">Used up</span>
+      )}
+    </li>
   )
 }
 
@@ -248,7 +312,8 @@ function StatusCard({
   title: string
   children: ReactNode
 }) {
-  const iconColors = tone === 'red' ? 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-hover text-fg-muted'
+  const iconColors =
+    tone === 'red' ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : 'bg-hover text-fg-muted'
   return (
     <Card className="mx-auto max-w-xl text-center">
       <span className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${iconColors}`}>
@@ -257,7 +322,7 @@ function StatusCard({
       <h1 className="mt-4 text-lg font-semibold text-fg">{title}</h1>
       <div className="mt-1 text-sm text-fg-muted">{children}</div>
       <Link to="/" className={buttonClasses('ghost', 'sm', 'mt-4')}>
-        Upload a file
+        Upload files
       </Link>
     </Card>
   )

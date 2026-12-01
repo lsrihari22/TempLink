@@ -1,6 +1,7 @@
 # TempLink
 
-Share a file with a link that expires - after a time limit, a download limit, or both - optionally behind a password.
+Share one or more files with a single link that expires - after a time limit, a download limit, or both - optionally
+behind a password. Recipients download files one by one or all at once as a zip.
 
 ## Layout
 
@@ -32,16 +33,19 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
 
 ## How it works
 
-- **Upload** (`POST /api/upload`, multipart: `file`, `expiresAt?` or `expiresInHours?`, `maxDownloads?`, `password?`) streams to
-  `<storage>/_tmp`, is validated, then atomically moved to `<storage>/YYYY/MM/DD/<token>.<ext>`.
-  Invalid options delete the uploaded file again.
+- **Upload** (`POST /api/upload`, multipart: `files` (repeatable, up to `MAX_FILES`), `expiresAt?` or `expiresInHours?`,
+  `maxDownloads?`, `password?`) streams to `<storage>/_tmp`, is validated, then atomically moved to
+  `<storage>/YYYY/MM/DD/<token>_<n>.<ext>`. All files form one **share** (one link); limits: `MAX_FILE_SIZE_MB` per file,
+  `MAX_TOTAL_SIZE_MB` together. Invalid options or files delete every uploaded file again. (The old single `file` field still works.)
 - **Limits** are enforced server-side and published at `GET /api/config`; the UI reads them from there.
   Expiry can be at most `MAX_EXPIRY_HOURS` (default 7 days).
-- **Download counting** is a single conditional SQL `UPDATE`, so concurrent requests can never exceed
+- **Download counting** is per file: `maxDownloads` applies to each file, and "download all" (a zip streamed with
+  `archiver`) counts once for every file it contains, skipping files that are used up. The share ends when every file is
+  used up. Counting is a single conditional SQL `UPDATE`, so concurrent requests can never exceed
   `maxDownloads`. If the server fails while streaming, the download is given back; if the client disconnects, it stays used.
 - **Passwords** are hashed with scrypt. `POST /api/file/:token/unlock {password}` returns a short-lived
   (default 5 min) HMAC-signed ticket bound to that token; the download URL needs `?ticket=`. Unlock attempts are
-  rate-limited per client + token. Name/size of a locked file are hidden until unlocked.
+  rate-limited per client + token. File names/sizes of a locked share are hidden until unlocked (`/info?ticket=` shows them).
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
@@ -59,9 +63,10 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | `GET /healthz`, `GET /readyz`           | liveness / readiness (DB ping, 503 while draining)                   |
 | `GET /api/config`                       | public limits                                                        |
 | `POST /api/upload`                      | see above                                                            |
-| `GET /api/file/:token/info`             | 404 `NOT_FOUND`; 410 `DELETED` / `EXPIRED` / `LIMIT_REACHED`         |
+| `GET /api/file/:token/info[?ticket]`    | files + per-file counts; 404 `NOT_FOUND`; 410 `DELETED` / `EXPIRED` / `LIMIT_REACHED` |
 | `POST /api/file/:token/unlock`          | 401 `INVALID_PASSWORD`; returns `{ ticket, ticketExpiresAt, file }`  |
-| `GET /api/file/:token/download[?ticket]`| 401 `PASSWORD_REQUIRED` when protected; streams the file             |
+| `GET /api/file/:token/download[?ticket]`| the file (one-file share) or a zip of all files with downloads left; 401 `PASSWORD_REQUIRED` |
+| `GET /api/file/:token/files/:fileId/download[?ticket]` | one file of the share; 410 `LIMIT_REACHED` if that file is used up |
 | `DELETE /api/file/:token {deleteKey}`   | uploader deletes early; 403 `FORBIDDEN` on a wrong key, 410 if gone  |
 
 Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.

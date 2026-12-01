@@ -2,9 +2,9 @@ import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { CircleCheck, CloudUpload, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
+import { CircleCheck, CloudUpload, Plus, RotateCcw, X } from 'lucide-react'
 
-import type { UploadData } from '@templink/shared/types'
+import type { PublicConfig, UploadData } from '@templink/shared/types'
 import { uploadFormData } from '../services/api'
 import { useConfig } from '../hooks/useConfig'
 import { useNow } from '../hooks/useNow'
@@ -12,13 +12,14 @@ import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../utils/format'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
+import PasswordInput from './PasswordInput'
 import Button from './ui/Button'
 import Card from './ui/Card'
 import { hintClasses, inputClasses, labelClasses } from './ui/styles'
 
 type FileUploadProps = {
-  /** Called with the server's answer and the uploaded File (the File powers the preview). */
-  onSuccess?: (data: UploadData, file: File) => void
+  /** Called with the server's answer and the uploaded Files (the Files power the previews). */
+  onSuccess?: (data: UploadData, files: File[]) => void
 }
 
 type UploadState =
@@ -37,24 +38,32 @@ function badRequest(message: string): UploadState {
   return { status: 'error', error: { code: 'BAD_REQUEST', message } }
 }
 
+function invalidFile(message: string): UploadState {
+  return { status: 'error', error: { code: 'INVALID_FILE', message } }
+}
+
+/** Same file picked twice (same name, size and modification time)? */
+const sameFile = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+
 export default function FileUpload({ onSuccess }: FileUploadProps) {
   const config = useConfig()
   const now = useNow(30_000)
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
   // null = untouched: show (and send) the server's default instead of an empty box.
   const [maxDownloads, setMaxDownloads] = useState<string | null>(null)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [state, setState] = useState<UploadState>({ status: 'idle' })
   const [progress, setProgress] = useState<number | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const lastFormData = useRef<FormData | null>(null)
 
   const loading = state.status === 'loading'
-  const canSubmit = file !== null && !loading
+  const canSubmit = files.length > 0 && !loading
   const maxDownloadsValue = maxDownloads ?? String(config.defaultMaxDownloads)
+  const totalSize = files.reduce((sum, f) => sum + f.size, 0)
 
   const presets = useMemo(() => {
     const list = EXPIRY_PRESET_HOURS.filter((h) => h <= config.maxExpiryHours)
@@ -66,22 +75,47 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const estimatedExpiry =
     selectedHours !== null ? new Date(now + selectedHours * 3_600_000) : customExpiresAt ? new Date(customExpiresAt) : null
 
+  /** Adds files to the selection (skipping duplicates, up to the server's file limit). */
+  function addFiles(incoming: File[]) {
+    if (incoming.length === 0) return
+    const next = [...files]
+    let skipped = 0
+    for (const f of incoming) {
+      if (next.some((existing) => sameFile(existing, f))) continue
+      if (next.length >= config.maxFiles) {
+        skipped++
+        continue
+      }
+      next.push(f)
+    }
+    setFiles(next)
+    setNotice(skipped ? `Only ${config.maxFiles} files fit in one link; ${skipped} not added.` : null)
+    if (state.status !== 'loading') setState({ status: 'idle' })
+  }
+
+  function removeFile(index: number) {
+    setFiles((current) => current.filter((_, i) => i !== index))
+    setNotice(null)
+  }
+
   /** Returns a FormData ready to send, or sets an error state and returns null. */
   function buildFormData(): FormData | null {
-    if (!file) {
-      setState(badRequest('Select a file to upload.'))
+    if (files.length === 0) {
+      setState(badRequest('Select at least one file to upload.'))
       return null
     }
-    if (file.size > config.maxFileSizeBytes) {
-      setState({
-        status: 'error',
-        error: { code: 'INVALID_FILE', message: `File is too large (max ${formatBytes(config.maxFileSizeBytes)}).` },
-      })
+    const tooBig = files.find((f) => f.size > config.maxFileSizeBytes)
+    if (tooBig) {
+      setState(invalidFile(`“${tooBig.name}” is too large (max ${formatBytes(config.maxFileSizeBytes)} per file).`))
+      return null
+    }
+    if (totalSize > config.maxTotalSizeBytes) {
+      setState(invalidFile(`The files are too large together (max ${formatBytes(config.maxTotalSizeBytes)} in total).`))
       return null
     }
 
     const fd = new FormData()
-    fd.append('file', file)
+    for (const f of files) fd.append('files', f)
 
     const n = Number(maxDownloadsValue.trim())
     if (!Number.isInteger(n) || n < 1) {
@@ -147,13 +181,14 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         return
       }
       setState({ status: 'success' })
-      onSuccess?.(response.data, fd.get('file') as File)
+      onSuccess?.(response.data, fd.getAll('files') as File[])
       lastFormData.current = null
       setMaxDownloads(null)
       setExpiry(null)
       setCustomExpiresAt('')
       setPassword('')
-      setFile(null)
+      setFiles([])
+      setNotice(null)
     } catch (error) {
       if (axios.isCancel(error)) return // cancelUpload() already updated the UI
       console.error('Upload failed', error)
@@ -189,22 +224,30 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     }
   }
 
+  const uploadLabel = files.length > 1 ? `Upload ${files.length} files` : 'Upload file'
+
   return (
     <Card>
       <form className="space-y-6" onSubmit={handleSubmit}>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Share a file</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Share files</h1>
           <p className="mt-1 text-sm text-fg-muted">
-            Up to {formatBytes(config.maxFileSizeBytes)} · the link expires automatically.
+            Up to {config.maxFiles} files in one link · {formatBytes(config.maxFileSizeBytes)} each · the link expires
+            automatically.
           </p>
         </div>
 
-        <DropArea file={file} onFile={setFile} maxBytes={config.maxFileSizeBytes} />
+        <DropArea files={files} config={config} totalSize={totalSize} onAdd={addFiles} onRemove={removeFile} />
+        {notice && (
+          <p className="text-sm text-amber-700 dark:text-amber-300" role="status">
+            {notice}
+          </p>
+        )}
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label className={labelClasses} htmlFor="maxDownloads">
-              Max downloads
+              Max downloads{files.length > 1 ? ' (per file)' : ''}
             </label>
             <input
               id="maxDownloads"
@@ -216,35 +259,26 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
               value={maxDownloadsValue}
               onChange={(e) => setMaxDownloads(e.target.value)}
             />
-            <p className={hintClasses}>Between 1 and {config.maxDownloadsCap}. The link stops working after that.</p>
+            <p className={hintClasses}>
+              {files.length > 1
+                ? `Each file, 1–${config.maxDownloadsCap}. “Download all” counts once for each file.`
+                : `Between 1 and ${config.maxDownloadsCap}. The link stops working after that.`}
+            </p>
           </div>
 
           <div className="space-y-1.5">
             <label className={labelClasses} htmlFor="password">
               Password (optional)
             </label>
-            <div className="relative">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                minLength={config.passwordMinLength}
-                maxLength={config.passwordMaxLength}
-                placeholder={`At least ${config.passwordMinLength} characters`}
-                className={`${inputClasses} pr-10`}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="absolute inset-y-0 right-0 flex items-center rounded-r-lg px-3 text-fg-muted hover:text-fg-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
+            <PasswordInput
+              id="password"
+              autoComplete="new-password"
+              minLength={config.passwordMinLength}
+              maxLength={config.passwordMaxLength}
+              placeholder={`At least ${config.passwordMinLength} characters`}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
             <p className={hintClasses}>Recipients must enter it before they can download.</p>
           </div>
         </div>
@@ -290,7 +324,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" size="lg" disabled={!canSubmit} loading={loading} className="w-full sm:w-auto">
               {!loading && <CloudUpload className="h-5 w-5" aria-hidden="true" />}
-              {loading ? 'Uploading…' : 'Upload file'}
+              {loading ? 'Uploading…' : uploadLabel}
             </Button>
             {loading && (
               <Button variant="secondary" size="lg" onClick={cancelUpload}>
@@ -317,7 +351,10 @@ function StatusMessage({ state }: { state: UploadState }) {
       return <p className="text-sm text-fg-muted">Upload cancelled.</p>
     case 'error':
       return (
-        <p className="rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-200 dark:ring-red-500/30" role="alert">
+        <p
+          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30"
+          role="alert"
+        >
           {errorMessage(state.error)}
         </p>
       )
@@ -353,70 +390,104 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
 }
 
 type DropAreaProps = {
-  file: File | null
-  onFile: (f: File | null) => void
-  maxBytes: number
+  files: File[]
+  config: PublicConfig
+  totalSize: number
+  onAdd: (files: File[]) => void
+  onRemove: (index: number) => void
 }
 
-function DropArea({ file, onFile, maxBytes }: DropAreaProps) {
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    onDrop: (accepted) => onFile(accepted[0] ?? null),
-    multiple: false,
-  })
-  const tooBig = file !== null && file.size > maxBytes
+function DropArea({ files, config, totalSize, onAdd, onRemove }: DropAreaProps) {
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop: onAdd, multiple: true })
+  const overTotal = totalSize > config.maxTotalSizeBytes
+  const full = files.length >= config.maxFiles
+
+  const zoneBase =
+    'group flex cursor-pointer items-center justify-center rounded-xl border-2 border-dashed text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ' +
+    (isDragActive
+      ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10'
+      : 'border-line-strong hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-500/5')
 
   return (
-    <div>
-      {/* The hidden <input type="file"> stays mounted so "Change" can reopen the file picker. */}
+    <div className="space-y-3">
+      {/* One hidden <input type="file" multiple>, shared by both drop zones below. */}
       <input {...getInputProps()} />
-      {file ? (
-        <div
-          className={
-            'flex items-center gap-4 rounded-xl p-3 ring-1 ring-inset ' +
-            (tooBig ? 'bg-red-50 dark:bg-red-500/10 ring-red-200 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
-          }
-        >
-          <FilePreview file={file} name={file.name} size="lg" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-fg" title={file.name}>
-              {file.name}
-            </p>
-            <p className="text-xs text-fg-muted">
-              {formatBytes(file.size)}
-              {tooBig && <span className="font-medium text-red-600 dark:text-red-400"> · too large (max {formatBytes(maxBytes)})</span>}
-            </p>
-          </div>
-          <Button variant="ghost" size="sm" onClick={open}>
-            Change
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onFile(null)} aria-label="Remove file" className="px-2">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-      ) : (
-        <div
-          {...getRootProps({
-            className:
-              'group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ' +
-              (isDragActive ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-line-strong hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-500/5'),
-          })}
-        >
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 dark:bg-brand-500/20 text-brand-600 dark:text-brand-400 ring-8 ring-brand-50 dark:ring-brand-500/10">
+
+      {files.length === 0 ? (
+        <div {...getRootProps({ className: `${zoneBase} flex-col gap-3 px-6 py-10` })}>
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-brand-600 ring-8 ring-brand-50 dark:bg-brand-500/20 dark:text-brand-400 dark:ring-brand-500/10">
             <CloudUpload className="h-6 w-6" aria-hidden="true" />
           </span>
           <div>
             <p className="text-sm font-medium text-fg">
               {isDragActive ? (
-                'Drop the file here'
+                'Drop the files here'
               ) : (
                 <>
-                  Drag & drop a file, or <span className="text-brand-600 dark:text-brand-400 group-hover:underline">browse</span>
+                  Drag & drop files, or <span className="text-brand-600 group-hover:underline dark:text-brand-400">browse</span>
                 </>
               )}
             </p>
-            <p className="mt-1 text-xs text-fg-muted">Any file type · up to {formatBytes(maxBytes)}</p>
+            <p className="mt-1 text-xs text-fg-muted">
+              Any file type · up to {config.maxFiles} files · {formatBytes(config.maxTotalSizeBytes)} in total
+            </p>
           </div>
         </div>
+      ) : (
+        <>
+          <ul className="space-y-2" aria-label="Selected files">
+            {files.map((file, index) => {
+              const tooBig = file.size > config.maxFileSizeBytes
+              return (
+                <li
+                  key={`${file.name}-${file.size}-${file.lastModified}`}
+                  className={
+                    'flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-inset ' +
+                    (tooBig ? 'bg-red-50 ring-red-200 dark:bg-red-500/10 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
+                  }
+                >
+                  <FilePreview file={file} name={file.name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-fg" title={file.name}>
+                      {file.name}
+                    </p>
+                    <p className="text-xs text-fg-muted">
+                      {formatBytes(file.size)}
+                      {tooBig && (
+                        <span className="font-medium text-red-600 dark:text-red-400">
+                          {' '}
+                          · too large (max {formatBytes(config.maxFileSizeBytes)})
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onRemove(index)}
+                    aria-label={`Remove ${file.name}`}
+                    className="px-2"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={`text-xs ${overTotal ? 'font-medium text-red-600 dark:text-red-400' : 'text-fg-muted'}`}>
+              {files.length} file{files.length === 1 ? '' : 's'} · {formatBytes(totalSize)} of{' '}
+              {formatBytes(config.maxTotalSizeBytes)}
+              {overTotal && ' – too large together'}
+            </p>
+            {!full && (
+              <div {...getRootProps({ className: `${zoneBase} gap-1.5 px-3 py-1.5 text-sm font-medium text-fg-soft` })}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {isDragActive ? 'Drop to add' : 'Add more files'}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   )

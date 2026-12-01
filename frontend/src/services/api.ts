@@ -18,9 +18,16 @@ const client = axios.create({
   validateStatus: () => true,
 })
 
+const withTicket = (url: string, ticket?: string) => (ticket ? `${url}?ticket=${encodeURIComponent(ticket)}` : url)
+
+/** Everything in the share: the file itself (one-file share) or a zip of all files that have downloads left. */
 export function downloadUrl(token: string, ticket?: string): string {
-  const base = `${API_BASE}/file/${token}/download`
-  return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base
+  return withTicket(`${API_BASE}/file/${token}/download`, ticket)
+}
+
+/** One file of a share. */
+export function fileDownloadUrl(token: string, fileId: string, ticket?: string): string {
+  return withTicket(`${API_BASE}/file/${token}/files/${encodeURIComponent(fileId)}/download`, ticket)
 }
 
 export async function getConfig(): Promise<PublicConfigResponse> {
@@ -28,8 +35,9 @@ export async function getConfig(): Promise<PublicConfigResponse> {
   return res.data
 }
 
-export async function getInfo(token: string): Promise<FileInfoResponse> {
-  const res = await client.get<FileInfoResponse>(`/file/${token}/info`)
+/** Share details. With a valid unlock ticket, password-protected shares show their files too. */
+export async function getInfo(token: string, ticket?: string): Promise<FileInfoResponse> {
+  const res = await client.get<FileInfoResponse>(`/file/${token}/info`, { params: ticket ? { ticket } : undefined })
   return res.data
 }
 

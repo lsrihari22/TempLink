@@ -35,8 +35,14 @@ const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
 
 const upload = multer({
   storage,
-  limits: { fileSize: env.MAX_FILE_SIZE_BYTES, files: 1, fields: 10 },
+  limits: { fileSize: env.MAX_FILE_SIZE_BYTES, files: env.MAX_FILES, fields: 10 },
   fileFilter,
 });
+
+/** Accepts up to MAX_FILES files in the repeatable field "files" (and the legacy single field "file"). */
+export const uploadFields = upload.fields([
+  { name: 'files', maxCount: env.MAX_FILES },
+  { name: 'file', maxCount: 1 },
+]);
 
 export default upload;

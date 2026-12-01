@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,7 +24,8 @@ function makeUpload(overrides: Partial<UploadData> = {}): UploadData {
   return {
     token: TOKEN,
     links: { relative: { info: `/api/file/${TOKEN}/info`, download: `/api/file/${TOKEN}/download` } },
-    file: { originalName: 'report.pdf', mimeType: 'application/pdf', size: 1234 },
+    files: [{ id: 'f1', originalName: 'report.pdf', mimeType: 'application/pdf', size: 1234 }],
+    totalSize: 1234,
     expiresAt: new Date(Date.now() + 2 * 3_600_000 + 60_000).toISOString(),
     maxDownloads: 1,
     passwordProtected: false,
@@ -33,7 +34,7 @@ function makeUpload(overrides: Partial<UploadData> = {}): UploadData {
   }
 }
 
-type Extra = { file?: File | null; scrollIntoViewOnMount?: boolean }
+type Extra = { files?: File[]; scrollIntoViewOnMount?: boolean }
 
 function renderManager(upload: UploadData | null, extra: Extra = {}, onDeleted = vi.fn()) {
   render(
@@ -71,14 +72,48 @@ describe('LinkManager', () => {
 
   it('previews an uploaded image when the File is still available', () => {
     const file = new File(['img'], 'photo.png', { type: 'image/png' })
-    renderManager(makeUpload({ file: { originalName: 'photo.png', mimeType: 'image/png', size: 3 } }), { file })
+    const photo = { id: 'p1', originalName: 'photo.png', mimeType: 'image/png', size: 3 }
+    renderManager(makeUpload({ files: [photo], totalSize: 3 }), { files: [file] })
     expect(screen.getByAltText('Preview of photo.png')).toBeInTheDocument()
   })
 
   it('falls back to a type icon after a refresh (no File in memory)', () => {
-    renderManager(makeUpload({ file: { originalName: 'photo.png', mimeType: 'image/png', size: 3 } }))
+    renderManager(makeUpload({ files: [{ id: 'p1', originalName: 'photo.png', mimeType: 'image/png', size: 3 }], totalSize: 3 }))
     expect(screen.queryByAltText(/preview of/i)).not.toBeInTheDocument()
     expect(screen.getByText('png')).toBeInTheDocument()
+  })
+
+  it('lists every file of a multi-file share', () => {
+    const files = [
+      { id: 'f1', originalName: 'notes.txt', mimeType: 'text/plain', size: 10 },
+      { id: 'f2', originalName: 'photo.png', mimeType: 'image/png', size: 3 },
+      { id: 'f3', originalName: 'data.csv', mimeType: 'text/csv', size: 7 },
+    ]
+    const local = [new File(['img'], 'photo.png', { type: 'image/png' })]
+    renderManager(makeUpload({ files, totalSize: 20, maxDownloads: 2 }), { files: local })
+    expect(screen.getByRole('heading', { name: '3 files' })).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Files in this link' })
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('notes.txt'),
+      expect.stringContaining('photo.png'),
+      expect.stringContaining('data.csv'),
+    ])
+    expect(within(list).getByAltText('Preview of photo.png')).toBeInTheDocument() // thumbnail from memory
+    expect(screen.getByText('2 downloads per file')).toBeInTheDocument()
+    expect(screen.getByText('Direct download (zip of all files)')).toBeInTheDocument()
+  })
+
+  it('names a deleted multi-file share by its file count', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.deleteFile).mockResolvedValue({ data: { token: TOKEN, deleted: true } })
+    const files = [
+      { id: 'f1', originalName: 'a.txt', mimeType: 'text/plain', size: 1 },
+      { id: 'f2', originalName: 'b.txt', mimeType: 'text/plain', size: 1 },
+    ]
+    const { onDeleted } = renderManager(makeUpload({ files, totalSize: 2 }))
+    await user.click(screen.getByRole('button', { name: 'Delete this file now' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    expect(onDeleted).toHaveBeenCalledWith('2 files')
   })
 
   it('scrolls itself into view only when asked (fresh upload)', () => {

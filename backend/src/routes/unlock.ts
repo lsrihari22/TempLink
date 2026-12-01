@@ -30,7 +30,7 @@ router.post('/file/:token/unlock', validateTokenParam, async (req: Request, res:
   if (!ok) return sendError(res, 401, 'INVALID_PASSWORD', 'Incorrect password');
 
   const { ticket, expiresAt } = createTicket(token);
-  return res.status(200).json({ data: { ticket, ticketExpiresAt: expiresAt, file: info } });
+  return res.status(200).json({ data: { ticket, ticketExpiresAt: expiresAt, share: info } });
 });
 
 export default router;
