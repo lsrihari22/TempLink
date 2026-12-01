@@ -72,6 +72,9 @@ Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, 
 
 ## Tests
 
+`pnpm test` runs every package's tests: backend (below) and frontend (Vitest + React Testing Library in jsdom:
+formatters, the `useNow` hook, and the upload, share/delete and download components with the API mocked).
+
 `pnpm test` runs unit tests and, when `TEST_DATABASE_URL` is set (shell or `backend/.env`), integration tests
 (`backend/test/api.test.ts`) that drive the real API with supertest against a real Postgres: upload/info/download,
 concurrent downloads vs. `maxDownloads`, expiry, password + ticket flow, unlock rate limit, cleanup of rejected uploads,
