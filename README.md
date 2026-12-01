@@ -27,6 +27,10 @@ pnpm dev                                  # frontend :5173, backend :3000
 
 Open http://localhost:5173. In dev, Vite proxies `/api` to the backend, so no CORS/URL setup is needed.
 
+**On your phone (same Wi-Fi):** run `pnpm dev:lan` instead and open the `Network:` address Vite prints
+(e.g. `http://192.168.1.20:5173`) on both the PC and the phone – share links and QR codes then use that address.
+Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the firewall. Only use this on networks you trust.
+
 Production build: `pnpm build`, then `pnpm --filter backend migrate:deploy && pnpm --filter backend start`.
 Set `DOWNLOAD_SIGNING_SECRET` (>= 32 chars) in production, and either serve the built frontend and `/api` from the
 same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIGINS` on the backend.

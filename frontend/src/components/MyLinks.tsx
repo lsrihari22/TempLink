@@ -4,6 +4,7 @@ import { Copy, ExternalLink, History, Trash2, X } from 'lucide-react'
 import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import { useNow } from '../hooks/useNow'
 import { useToast } from '../hooks/useToast'
+import { copyText } from '../utils/clipboard'
 import { useDeleteShare } from '../hooks/useDeleteShare'
 import { errorMessage } from '../utils/errors'
 import { formatTimeLeft } from '../utils/format'
@@ -107,12 +108,8 @@ function LinkRow({ entry, status, now, onRemove, onDeleted }: RowProps) {
         : `${downloads} download${downloads === 1 ? '' : 's'} · ${entry.files.length} files`
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      toast({ title: 'Link copied', description: title })
-    } catch {
-      toast({ title: 'Could not copy the link', tone: 'error' })
-    }
+    if (await copyText(url)) toast({ title: 'Link copied', description: title })
+    else toast({ title: 'Could not copy the link', tone: 'error' })
   }
 
   return (

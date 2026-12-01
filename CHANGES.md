@@ -83,5 +83,9 @@
 ## Softer light theme (follow-up)
 - Light mode: blue-grey page instead of near-white, blue + warm glows at the top, soft tinted card shadow (`shadow-card` from a theme variable), tinted drop zone, brand-gradient accent strip on each page's main card. Dark mode unchanged apart from the accent strip.
 
+## Phone access on the same Wi-Fi (follow-up)
+- `pnpm dev:lan` serves the app on the local network (Vite `--host`); normal `pnpm dev` stays local-only.
+- Copy buttons work on plain-http network addresses too (fallback when the Clipboard API is unavailable on non-secure pages).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).
