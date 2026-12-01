@@ -1,5 +1,6 @@
 import rateLimit from 'express-rate-limit';
 import type { Request, Response } from 'express';
+import { env } from '../env.js';
 
 const WINDOW_MS = 15 * 60 * 1000;
 
@@ -15,19 +16,19 @@ const common = { windowMs: WINDOW_MS, standardHeaders: true, legacyHeaders: fals
 
 export const apiLimiter = rateLimit({
   ...common,
-  limit: 100,
+  limit: env.RATE_LIMIT_API,
   handler: makeHandler('RATE_LIMITED', 'Too many requests, please try again later.'),
 });
 
 export const uploadLimiter = rateLimit({
   ...common,
-  limit: 10,
+  limit: env.RATE_LIMIT_UPLOAD,
   handler: makeHandler('RATE_LIMITED', 'Too many upload requests, please try again later.'),
 });
 
 export const downloadLimiter = rateLimit({
   ...common,
-  limit: 60,
+  limit: env.RATE_LIMIT_DOWNLOAD,
   handler: makeHandler('RATE_LIMITED', 'Too many download requests, please try again later.'),
 });
 
@@ -35,7 +36,7 @@ export const downloadLimiter = rateLimit({
 // single file and cannot lock out everyone else's access to it either.
 export const unlockLimiter = rateLimit({
   ...common,
-  limit: 10,
+  limit: env.RATE_LIMIT_UNLOCK,
   keyGenerator: (req: Request) => `${req.ip}:${String(req.params?.token ?? '')}`,
   validate: { keyGeneratorIpFallback: false },
   handler: makeHandler('RATE_LIMITED', 'Too many password attempts, please try again later.'),

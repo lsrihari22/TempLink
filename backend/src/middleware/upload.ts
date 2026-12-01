@@ -11,7 +11,18 @@ const storage = multer.diskStorage({
   filename: (_req, _file, cb) => cb(null, crypto.randomBytes(16).toString('hex')),
 });
 
+/**
+ * multer 2.x lets busboy decode multipart filenames as latin1, but browsers send UTF-8, so
+ * "résumé.txt" arrives as "rÃ©sumÃ©.txt". Re-decode as UTF-8; keep the original if the bytes
+ * aren't valid UTF-8 (a client that really did send latin1). Pure ASCII names are unchanged.
+ */
+export function fixFilenameEncoding(name: string): string {
+  const utf8 = Buffer.from(name, 'latin1').toString('utf8');
+  return utf8.includes('�') ? name : utf8;
+}
+
 const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  file.originalname = fixFilenameEncoding(file.originalname || '');
   const mime = String(file.mimetype || '').toLowerCase();
   const ext = path.extname(file.originalname || '').toLowerCase();
 

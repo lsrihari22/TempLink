@@ -24,5 +24,10 @@
 - Replaced the Vite template icons with a TempLink favicon (`frontend/public/favicon.svg`).
 - Backend now has ESLint (`pnpm lint` covers both packages) and CI runs lint; all `any` types in the backend replaced with typed helpers (`isPrismaError`, `isNotFound`, typed error handler).
 
+## Integration tests (follow-up)
+- `backend/test/api.test.ts`: 14 supertest tests against a real Postgres test database (`TEST_DATABASE_URL`); skipped locally without it, required in CI (Postgres service added to the workflow).
+- **Bug found and fixed by the tests:** non-ASCII filenames were garbled (`résumé.txt` → `rÃ©sumÃ©.txt`) because multer 2 decodes them as latin1; they are now re-decoded as UTF-8 (`fixFilenameEncoding`).
+- Rate limits are configurable (`RATE_LIMIT_*`); SQL query logging can be turned off (`DB_LOG_QUERIES`).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`.

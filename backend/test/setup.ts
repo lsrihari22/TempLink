@@ -9,3 +9,11 @@ process.env.DOWNLOAD_SIGNING_SECRET = 'test-secret-test-secret-test-secret-123';
 process.env.MAX_DOWNLOADS_CAP = '10';
 process.env.MAX_EXPIRY_HOURS = '168';
 process.env.PASSWORD_MIN_LENGTH = '6';
+// Rate limits: generous for API/upload/download so tests don't trip them; unlock stays at the
+// real default (10) because the integration tests check that password guessing is limited.
+process.env.RATE_LIMIT_API = '10000';
+process.env.RATE_LIMIT_UPLOAD = '10000';
+process.env.RATE_LIMIT_DOWNLOAD = '10000';
+process.env.RATE_LIMIT_UNLOCK = '10';
+process.env.CLEANUP_ENABLED = 'false';
+process.env.DB_LOG_QUERIES = 'false';
