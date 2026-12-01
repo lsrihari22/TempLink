@@ -1,0 +1,23 @@
+# Changes in this revision
+
+## Fixed
+- **Production start**: backend is ESM; relative imports now carry `.js` extensions and tsconfig uses `NodeNext`, so `node dist/index.js` works (it could not before). Build uses `tsconfig.build.json`.
+- **Frontend build**: removed unused variables that failed `noUnusedLocals`; added the missing ESLint config and a `typecheck` script.
+- **Orphaned uploads**: invalid `expiresAt`/`maxDownloads` (or a DB failure) now delete the uploaded file; abandoned uploads live in `_tmp` and are swept.
+- **Unbounded expiry**: `MAX_EXPIRY_HOURS` (default 168) enforced server-side and in the UI.
+- **Config drift**: one `env.ts` for everything (cleanup settings were read in two places with different defaults); `STORAGE_LOCAL_DIR` and the multer path are no longer hardcoded; `.env` is loaded automatically. Limits are served from `GET /api/config`; the conflicting `shared/config/limits.ts` was removed.
+- **Download robustness**: blob existence is checked before spending a download; server-side stream errors refund the download and no longer try to send JSON after headers; non-ASCII filenames use RFC 5987; unawaited promises are handled.
+- **Cleanup**: no more infinite loop when a whole batch fails; grace period protects in-flight downloads; purge uses a new `deletedAt` column instead of `expiresAt`.
+- **Info status**: used-up files now report `LIMIT_REACHED` (410) instead of "active with 0 remaining".
+- Invalid JSON bodies return 400, readiness failures 503; `unhandledRejection` logs instead of killing the server.
+- Frontend: retry works, cancel is clean, duplicate error maps merged, template CSS/title removed.
+
+## Added
+- Password protection (scrypt + signed unlock ticket), UI for upload and download.
+- `docker-compose.yml` (Postgres), `.env.example` files, CI workflow, backend unit tests (`pnpm test`), `pnpm cleanup` script, Vite dev proxy.
+
+## Removed
+- Stray file `-`, empty stubs, `backend/src/database/schema.prisma` (invalid duplicate), Vite template CSS, redundant `token` index.
+
+## Migration
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`.

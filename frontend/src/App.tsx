@@ -1,56 +1,73 @@
-import './App.css'
 import { useEffect, useRef, useState } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Link, useLocation } from 'react-router-dom'
 import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
 import type { UploadData } from '@templink/shared/types'
 
+const STORAGE_KEY = 'templink:lastUpload'
+
+function loadLastUpload(): UploadData | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as UploadData
+    // Forget links that have already expired.
+    if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
+      localStorage.removeItem(STORAGE_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
 const App = () => {
-  const [lastUpload, setLastUpload] = useState<UploadData | null>(null)
+  const [lastUpload, setLastUpload] = useState<UploadData | null>(loadLastUpload)
   const location = useLocation()
   const prevPath = useRef(location.pathname)
 
-  // Clear lastUpload when navigating back to home from another route
+  // Coming back to "/" from a download page starts fresh.
   useEffect(() => {
     if (location.pathname === '/' && prevPath.current !== '/') {
       setLastUpload(null)
-      try { localStorage.removeItem('templink:lastUpload') } catch {}
     }
     prevPath.current = location.pathname
   }, [location.pathname])
 
-  // Load persisted upload on initial mount (so refresh preserves state)
+  // Keep localStorage in sync (so a refresh preserves the share links).
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('templink:lastUpload')
-      if (raw) {
-        setLastUpload(JSON.parse(raw))
-      }
-    } catch {}
-  }, [])
-
-  // Persist on change
-  useEffect(() => {
-    try {
-      if (lastUpload) localStorage.setItem('templink:lastUpload', JSON.stringify(lastUpload))
-    } catch {}
+      if (lastUpload) localStorage.setItem(STORAGE_KEY, JSON.stringify(lastUpload))
+      else localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      /* storage unavailable (private mode) - fine */
+    }
   }, [lastUpload])
 
   return (
-    <Routes>
-      <Route
-        path="/"
-        element={(
-          <div className="p-6 space-y-6">
-            <FileUpload onSuccess={setLastUpload} />
-            <LinkManager upload={lastUpload} />
-          </div>
-        )}
-      />
-      <Route path="/:token" element={<FileDownload />} />
-      <Route path="*" element={<div className="p-6">Not Found</div>} />
-    </Routes>
+    <div className="mx-auto max-w-3xl p-6">
+      <header className="mb-6">
+        <Link to="/" className="text-2xl font-bold text-gray-900">
+          TempLink
+        </Link>
+        <p className="text-sm text-gray-500">Share a file with a link that expires.</p>
+      </header>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <div className="space-y-6">
+              <FileUpload onSuccess={setLastUpload} />
+              <LinkManager upload={lastUpload} />
+            </div>
+          }
+        />
+        <Route path="/:token" element={<FileDownload />} />
+        <Route path="*" element={<div>Not found</div>} />
+      </Routes>
+    </div>
   )
 }
 

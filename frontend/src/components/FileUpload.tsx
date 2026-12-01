@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-
-import type { ErrorCode, UploadData } from '@templink/shared/types'
-import { uploadFormData } from '../services/api'
-import UploadProgress from './UploadProgress'
+import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { errorMessageFromApi } from '../utils/errors'
+
+import type { UploadData } from '@templink/shared/types'
+import { uploadFormData } from '../services/api'
+import { useConfig } from '../hooks/useConfig'
+import { errorMessage, type UiError } from '../utils/errors'
+import { formatBytes, formatHours, toLocalInputValue } from '../utils/format'
+import UploadProgress from './UploadProgress'
 
 type FileUploadProps = {
   onSuccess?: (data: UploadData) => void
@@ -14,184 +17,181 @@ type FileUploadProps = {
 type UploadState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'error'; error: { code: ErrorCode | 'NETWORK'; message: string } }
-  | { status: 'success'; data: UploadData }
+  | { status: 'cancelled' }
+  | { status: 'error'; error: UiError }
+  | { status: 'success' }
 
-const MAX_DOWNLOAD_CAP = 10
+const EXPIRY_PRESET_HOURS = [1, 6, 24, 72, 168]
 
-const errorMessages: Partial<Record<ErrorCode | 'NETWORK', string>> = {
-  BAD_REQUEST: 'Upload request was invalid. Double-check your inputs.',
-  INVALID_FILE: 'The selected file is not allowed.',
-  LIMIT_REACHED: 'Download limit exceeded for this file.',
-  INTERNAL: 'Something went wrong on the server. Try again shortly.',
-  RATE_LIMITED: 'Too many requests. Please wait and try again.',
-  NETWORK: 'Network error. Please ensure you are online and retry.',
+function badRequest(message: string): UploadState {
+  return { status: 'error', error: { code: 'BAD_REQUEST', message } }
 }
 
 export default function FileUpload({ onSuccess }: FileUploadProps) {
+  const config = useConfig()
   const [file, setFile] = useState<File | null>(null)
-  const [maxDownloads, setMaxDownloads] = useState<string>('')
-  const [expiresAt, setExpiresAt] = useState<string>('')
+  const [maxDownloads, setMaxDownloads] = useState('')
+  const [expiresAt, setExpiresAt] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [state, setState] = useState<UploadState>({ status: 'idle' })
   const [progress, setProgress] = useState<number | null>(null)
-  const [controller, setController] = useState<AbortController | null>(null)
+  const controllerRef = useRef<AbortController | null>(null)
+  const lastFormData = useRef<FormData | null>(null)
 
-  const canSubmit = useMemo(() => {
-    if (!file) return false
-    if (state.status === 'loading') return false
-    return true
-  }, [file, state.status])
+  const loading = state.status === 'loading'
+  const canSubmit = file !== null && !loading
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (state.status === 'loading') return
+  const presets = useMemo(
+    () => EXPIRY_PRESET_HOURS.filter((h) => h <= config.maxExpiryHours),
+    [config.maxExpiryHours],
+  )
 
-    const form = event.currentTarget
+  function applyPreset(hours: number) {
+    setExpiresAt(toLocalInputValue(new Date(Date.now() + hours * 3_600_000)))
+  }
+
+  /** Returns a FormData ready to send, or sets an error state and returns null. */
+  function buildFormData(): FormData | null {
     if (!file) {
+      setState(badRequest('Select a file to upload.'))
+      return null
+    }
+    if (file.size > config.maxFileSizeBytes) {
       setState({
         status: 'error',
-        error: { code: 'BAD_REQUEST', message: 'Select a file to upload.' },
+        error: { code: 'INVALID_FILE', message: `File is too large (max ${formatBytes(config.maxFileSizeBytes)}).` },
       })
-      setProgress(null)
-      return
-    }
-
-    const trimmedMax = maxDownloads.trim()
-    if (trimmedMax) {
-      const parsed = Number(trimmedMax)
-      if (!Number.isFinite(parsed) || parsed < 1) {
-        setState({
-          status: 'error',
-          error: { code: 'BAD_REQUEST', message: 'Max downloads must be a positive number.' },
-        })
-        setProgress(null)
-        return
-      }
-      if (parsed > MAX_DOWNLOAD_CAP) {
-        setState({
-          status: 'error',
-          error: {
-            code: 'BAD_REQUEST',
-            message: `Max downloads cannot exceed ${MAX_DOWNLOAD_CAP}.`,
-          },
-        })
-        setProgress(null)
-        return
-      }
-    }
-
-    const trimmedExpires = expiresAt.trim()
-    if (trimmedExpires) {
-      const date = new Date(trimmedExpires)
-      if (Number.isNaN(date.getTime())) {
-        setState({
-          status: 'error',
-          error: { code: 'BAD_REQUEST', message: 'Expiration must be a valid date.' },
-        })
-        setProgress(null)
-        return
-      }
-      if (date.getTime() <= Date.now()) {
-        setState({
-          status: 'error',
-          error: { code: 'BAD_REQUEST', message: 'Expiration must be in the future.' },
-        })
-        setProgress(null)
-        return
-      }
+      return null
     }
 
     const fd = new FormData()
     fd.append('file', file)
 
+    const trimmedMax = maxDownloads.trim()
     if (trimmedMax) {
-      fd.append('maxDownloads', trimmedMax)
+      const n = Number(trimmedMax)
+      if (!Number.isInteger(n) || n < 1) {
+        setState(badRequest('Max downloads must be a whole number of at least 1.'))
+        return null
+      }
+      if (n > config.maxDownloadsCap) {
+        setState(badRequest(`Max downloads cannot exceed ${config.maxDownloadsCap}.`))
+        return null
+      }
+      fd.append('maxDownloads', String(n))
     }
 
-    if (trimmedExpires) {
-      const date = new Date(trimmedExpires)
+    if (expiresAt.trim()) {
+      const date = new Date(expiresAt)
+      if (Number.isNaN(date.getTime())) {
+        setState(badRequest('Expiration must be a valid date.'))
+        return null
+      }
+      if (date.getTime() <= Date.now()) {
+        setState(badRequest('Expiration must be in the future.'))
+        return null
+      }
+      if (date.getTime() > Date.now() + config.maxExpiryHours * 3_600_000) {
+        setState(badRequest(`Expiration cannot be more than ${formatHours(config.maxExpiryHours)} from now.`))
+        return null
+      }
       fd.append('expiresAt', date.toISOString())
     }
 
+    if (password) {
+      if (password.length < config.passwordMinLength) {
+        setState(badRequest(`Password must be at least ${config.passwordMinLength} characters.`))
+        return null
+      }
+      if (password.length > config.passwordMaxLength) {
+        setState(badRequest(`Password must be at most ${config.passwordMaxLength} characters.`))
+        return null
+      }
+      fd.append('password', password)
+    }
+
+    return fd
+  }
+
+  async function runUpload(fd: FormData) {
+    lastFormData.current = fd
     setState({ status: 'loading' })
     setProgress(0)
-    const ctl = new AbortController()
-    setController(ctl)
+    const controller = new AbortController()
+    controllerRef.current = controller
 
     try {
       const response = await uploadFormData(fd, {
-        onProgress: (value) => setProgress(value),
-        signal: ctl.signal,
+        onProgress: setProgress,
+        signal: controller.signal,
       })
       if ('error' in response) {
         setState({ status: 'error', error: response.error })
         setProgress(null)
-        setController(null)
         return
       }
-
-      setState({ status: 'success', data: response.data })
+      setState({ status: 'success' })
       onSuccess?.(response.data)
+      lastFormData.current = null
       setMaxDownloads('')
       setExpiresAt('')
+      setPassword('')
       setFile(null)
-      form.reset()
-      setController(null)
     } catch (error) {
+      if (axios.isCancel(error)) return // cancelUpload() already updated the UI
       console.error('Upload failed', error)
-      setState({
-        status: 'error',
-        error: { code: 'NETWORK', message: 'Network error' },
-      })
+      setState({ status: 'error', error: { code: 'NETWORK', message: 'Network error' } })
       setProgress(null)
-      setController(null)
+    } finally {
+      controllerRef.current = null
     }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (loading) return
+    const fd = buildFormData()
+    if (fd) void runUpload(fd)
   }
 
   function cancelUpload() {
-    if (controller) {
-      controller.abort()
-      setController(null)
-      setState({ status: 'error', error: { code: 'NETWORK', message: 'Upload cancelled' } })
-      setProgress(null)
-    }
+    controllerRef.current?.abort()
+    setState({ status: 'cancelled' })
+    setProgress(null)
   }
 
-  async function retryUpload() {
-    // Re-run validation by simulating submit with the current state.
-    // Build a synthetic form element to reuse handleSubmit logic is overkill;
-    // instead, replicate the upload with current state.
-    if (state.status === 'loading') return
-    const form = document.createElement('form')
-    // Delegate to handleSubmit by constructing a SubmitEvent-like object is complex; instead,
-    // call the core upload path by triggering a submit on a dummy form is not needed here.
-    // Encourage user to click Upload again by resetting error state, but we can also call
-    // handleSubmit via programmatic dispatch using the actual form element.
-    setState({ status: 'idle' })
+  function retryUpload() {
+    if (loading || !lastFormData.current) return
+    void runUpload(lastFormData.current)
   }
 
   function renderMessage() {
-    if (state.status === 'loading') {
-      return <p className="text-sm text-gray-500">Uploading...</p>
+    switch (state.status) {
+      case 'loading':
+        return <p className="text-sm text-gray-500">Uploading…</p>
+      case 'cancelled':
+        return <p className="text-sm text-gray-500">Upload cancelled.</p>
+      case 'error':
+        return <p className="text-sm text-red-600" role="alert">{errorMessage(state.error)}</p>
+      case 'success':
+        return <p className="text-sm text-green-600">Upload complete! Share the link below.</p>
+      default:
+        return null
     }
-    if (state.status === 'error') {
-      const message = errorMessageFromApi(state.error as any)
-      return <p className="text-sm text-red-600">{message}</p>
-    }
-    if (state.status === 'success') {
-      return <p className="text-sm text-green-600">Upload complete! Share the link below.</p>
-    }
-    return null
   }
 
   return (
-    <form className="space-y-4 rounded border border-gray-200 p-6 shadow-sm" onSubmit={handleSubmit}>
-      <div className="space-y-2">
+    <form className="space-y-4 rounded border border-gray-200 bg-white p-6 shadow-sm" onSubmit={handleSubmit}>
+      <div className="space-y-1">
         <h2 className="text-xl font-semibold">Upload a file</h2>
-        <p className="text-sm text-gray-500">Select a file and optional limits before uploading.</p>
+        <p className="text-sm text-gray-500">
+          Max {formatBytes(config.maxFileSizeBytes)}. Links expire automatically
+          (default {formatHours(config.defaultExpiryHours)}, up to {formatHours(config.maxExpiryHours)}).
+        </p>
       </div>
 
-      <DropArea file={file} onFile={setFile} />
+      <DropArea file={file} onFile={setFile} maxBytes={config.maxFileSizeBytes} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1">
@@ -202,39 +202,82 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             id="maxDownloads"
             type="number"
             min={1}
-            max={MAX_DOWNLOAD_CAP}
-            placeholder={`1-${MAX_DOWNLOAD_CAP}`}
+            max={config.maxDownloadsCap}
+            placeholder={`1-${config.maxDownloadsCap}`}
             className="w-full rounded border border-gray-300 px-3 py-2"
             value={maxDownloads}
-            onChange={(event) => setMaxDownloads(event.target.value)}
+            onChange={(e) => setMaxDownloads(e.target.value)}
           />
-          <p className="text-xs text-gray-500">Leave blank to use the default server limit.</p>
+          <p className="text-xs text-gray-500">Blank = {config.defaultMaxDownloads}.</p>
         </div>
 
         <div className="space-y-1">
-          <label className="block text-sm font-medium text-gray-700" htmlFor="expiresAt">
-            Expiration (optional)
+          <label className="block text-sm font-medium text-gray-700" htmlFor="password">
+            Password (optional)
           </label>
-          <input
-            id="expiresAt"
-            type="datetime-local"
-            className="w-full rounded border border-gray-300 px-3 py-2"
-            value={expiresAt}
-            onChange={(event) => setExpiresAt(event.target.value)}
-          />
-          <p className="text-xs text-gray-500">Set when the file should expire. Leave empty for default.</p>
+          <div className="flex gap-2">
+            <input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={config.passwordMinLength}
+              maxLength={config.passwordMaxLength}
+              placeholder={`At least ${config.passwordMinLength} characters`}
+              className="w-full rounded border border-gray-300 px-3 py-2"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <button
+              type="button"
+              className="rounded border border-gray-300 px-2 text-sm hover:bg-gray-100"
+              onClick={() => setShowPassword((v) => !v)}
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </div>
+          <p className="text-xs text-gray-500">Recipients must enter it before they can download.</p>
         </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="space-y-1">
+        <label className="block text-sm font-medium text-gray-700" htmlFor="expiresAt">
+          Expires (optional)
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="expiresAt"
+            type="datetime-local"
+            className="rounded border border-gray-300 px-3 py-2"
+            value={expiresAt}
+            onChange={(e) => setExpiresAt(e.target.value)}
+          />
+          {presets.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className="rounded-full border border-gray-300 px-3 py-1 text-xs hover:bg-gray-100"
+              onClick={() => applyPreset(h)}
+            >
+              {formatHours(h)}
+            </button>
+          ))}
+          {expiresAt && (
+            <button type="button" className="text-xs text-gray-500 underline" onClick={() => setExpiresAt('')}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           className="inline-flex items-center rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
           disabled={!canSubmit}
         >
-          {state.status === 'loading' ? 'Uploading...' : 'Upload file'}
+          {loading ? 'Uploading…' : 'Upload file'}
         </button>
-        {state.status === 'loading' && (
+        {loading && (
           <button
             type="button"
             onClick={cancelUpload}
@@ -243,7 +286,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             Cancel
           </button>
         )}
-        {state.status === 'error' && (
+        {state.status === 'error' && lastFormData.current && (
           <button
             type="button"
             onClick={retryUpload}
@@ -254,7 +297,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         )}
         {renderMessage()}
       </div>
-      <UploadProgress progress={progress} status={state.status} />
+      <UploadProgress progress={progress} status={state.status === 'cancelled' ? 'idle' : state.status} />
     </form>
   )
 }
@@ -262,13 +305,14 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
 type DropAreaProps = {
   file: File | null
   onFile: (f: File | null) => void
+  maxBytes: number
 }
 
-function DropArea({ file, onFile }: DropAreaProps) {
-  const onDrop = (accepted: File[]) => {
-    onFile(accepted[0] ?? null)
-  }
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop, multiple: false })
+function DropArea({ file, onFile, maxBytes }: DropAreaProps) {
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop: (accepted) => onFile(accepted[0] ?? null),
+    multiple: false,
+  })
 
   return (
     <div className="space-y-2">
@@ -285,11 +329,14 @@ function DropArea({ file, onFile }: DropAreaProps) {
           <div className="text-sm font-medium">
             {isDragActive ? 'Drop the file here' : 'Drag & drop a file here, or click to select'}
           </div>
-          <div className="text-xs text-gray-500 mt-1">Max size depends on server configuration.</div>
+          <div className="mt-1 text-xs text-gray-500">Up to {formatBytes(maxBytes)}</div>
         </div>
       </div>
       {file && (
-        <p className="text-xs text-gray-500">Selected: {file.name} ({(file.size / 1024).toFixed(1)} KB)</p>
+        <p className="text-xs text-gray-500">
+          Selected: {file.name} ({formatBytes(file.size)})
+          {file.size > maxBytes && <span className="text-red-600"> - too large</span>}
+        </p>
       )}
     </div>
   )

@@ -1,15 +1,40 @@
-import axios, { AxiosError, type AxiosProgressEvent } from 'axios'
-import type { FileInfoResponse, FileUploadResponse } from '@templink/shared/types'
+import axios, { type AxiosProgressEvent } from 'axios'
+import type {
+  FileInfoResponse,
+  FileUploadResponse,
+  PublicConfigResponse,
+  UnlockResponse,
+} from '@templink/shared/types'
 
-const API = import.meta.env.VITE_API_URL as string
+// Must include the /api prefix, e.g. https://api.example.com/api. Defaults to same-origin /api
+// (Vite proxies it to the backend in dev).
+export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '/api').replace(/\/+$/, '')
 
 const client = axios.create({
-  baseURL: API,
+  baseURL: API_BASE,
+  // The backend answers errors with a JSON { error } body; treat every HTTP status as a
+  // resolved response so callers can branch on `'error' in body`.
+  validateStatus: () => true,
 })
 
+export function downloadUrl(token: string, ticket?: string): string {
+  const base = `${API_BASE}/file/${token}/download`
+  return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base
+}
+
+export async function getConfig(): Promise<PublicConfigResponse> {
+  const res = await client.get<PublicConfigResponse>('/config')
+  return res.data
+}
+
 export async function getInfo(token: string): Promise<FileInfoResponse> {
-  const response = await client.get<FileInfoResponse>(`/file/${token}/info`)
-  return response.data
+  const res = await client.get<FileInfoResponse>(`/file/${token}/info`)
+  return res.data
+}
+
+export async function unlock(token: string, password: string): Promise<UnlockResponse> {
+  const res = await client.post<UnlockResponse>(`/file/${token}/unlock`, { password })
+  return res.data
 }
 
 type UploadOptions = {
@@ -21,35 +46,20 @@ function handleProgress(event: AxiosProgressEvent, notify?: (percent: number) =>
   if (!notify) return
   const { loaded, total } = event
   if (typeof total === 'number' && total > 0) {
-    const percent = Math.min(100, Math.round((loaded / total) * 100))
-    notify(percent)
+    notify(Math.min(100, Math.round((loaded / total) * 100)))
   }
 }
 
-export async function uploadFormData(
-  fd: FormData,
-  options: UploadOptions = {},
-): Promise<FileUploadResponse> {
-  try {
-    const response = await client.post<FileUploadResponse>(
-      '/upload',
-      fd,
-      {
-        // Let the browser set the correct multipart boundary header
-        signal: options.signal,
-        onUploadProgress: (event) => handleProgress(event, options.onProgress),
-      },
-    )
-
-    options.onProgress?.(100)
-    return response.data
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      const err = error as AxiosError<FileUploadResponse>
-      if (err.response?.data) {
-        return err.response.data
-      }
-    }
-    throw error
+export async function uploadFormData(fd: FormData, options: UploadOptions = {}): Promise<FileUploadResponse> {
+  // No Content-Type header: the browser sets the multipart boundary.
+  const res = await client.post<FileUploadResponse>('/upload', fd, {
+    signal: options.signal,
+    onUploadProgress: (event) => handleProgress(event, options.onProgress),
+  })
+  if (res.data && typeof res.data === 'object') {
+    if (!('error' in res.data)) options.onProgress?.(100)
+    return res.data
   }
+  // Non-JSON response (e.g. a proxy error page)
+  return { error: { code: 'INTERNAL', message: `Unexpected response (${res.status})` } }
 }

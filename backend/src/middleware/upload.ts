@@ -1,29 +1,17 @@
-// TODO: Multer setup and file validation middleware
+import crypto from 'node:crypto';
+import path from 'node:path';
 import multer from 'multer';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { env } from '../env';
+import { env } from '../env.js';
+import { storageService } from '../services/storageService.js';
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-
-const uploadDir = path.resolve(__dirname, '../../../uploads')
-fs.mkdirSync(uploadDir, { recursive: true })
-
+// Uploads land in the storage tmp folder first (same filesystem as final storage, so the
+// later rename is atomic). Leftovers are swept by the cleanup job.
 const storage = multer.diskStorage({
-  destination: function (_req, _file, cb) {
-    cb(null, uploadDir)
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9)
-    const ext = path.extname(file.originalname);
-    cb(null, file.fieldname + '-' + uniqueSuffix + ext)
-  }
-})
+  destination: (_req, _file, cb) => cb(null, storageService.tmpDir),
+  filename: (_req, _file, cb) => cb(null, crypto.randomBytes(16).toString('hex')),
+});
 
-const limits = { fileSize: env.MAX_FILE_SIZE_BYTES };
-const fileFilter: import('multer').Options['fileFilter'] = (_req, file, cb) => {
+const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   const mime = String(file.mimetype || '').toLowerCase();
   const ext = path.extname(file.originalname || '').toLowerCase();
 
@@ -39,6 +27,10 @@ const fileFilter: import('multer').Options['fileFilter'] = (_req, file, cb) => {
   return cb(null, true);
 };
 
-const upload = multer({ storage, limits, fileFilter });
+const upload = multer({
+  storage,
+  limits: { fileSize: env.MAX_FILE_SIZE_BYTES, files: 1, fields: 10 },
+  fileFilter,
+});
 
-export default upload ; 
+export default upload;

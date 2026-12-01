@@ -1,64 +1,58 @@
-import app from './app';
-import { prisma } from './database/client';
-import { startCleanup, stopCleanup } from './jobs/cleanup';
+import { env } from './env.js';
+import app from './app.js';
+import { prisma } from './database/client.js';
+import { startCleanup, stopCleanup } from './jobs/cleanup.js';
 
-const PORT = Number(process.env.PORT || 3000);
-const server = app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+const server = app.listen(env.PORT, () => {
+  console.log(`TempLink API listening on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
-// Configure HTTP server timeouts for better resilience
-// Keep connections alive but avoid hanging forever
-// Note: available on Node http.Server; cast to any to avoid type friction
-(server as any).keepAliveTimeout = 75_000; // 75s, slightly below common LB idle timeouts
-(server as any).headersTimeout = 76_000;   // must be greater than keepAliveTimeout
+// Keep connections alive but avoid hanging forever (slightly below common LB idle timeouts).
+server.keepAliveTimeout = 75_000;
+server.headersTimeout = 76_000; // must be greater than keepAliveTimeout
 
-// Start background cleanup job
-startCleanup();
+if (env.CLEANUP_ENABLED) startCleanup();
 
 let isShuttingDown = false;
-let isDraining = false;
 
-async function gracefulShutdown(signal: string) {
+async function gracefulShutdown(signal: string, exitCode = 0) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`\n${signal} received. Starting graceful shutdown...`);
 
-  const FORCE_TIMEOUT_MS = 30000;
   const forceTimer = setTimeout(() => {
     console.error('Forced shutdown after timeout.');
     process.exit(1);
-  }, FORCE_TIMEOUT_MS);
+  }, 30_000);
 
-  isDraining = true;
   app.locals.isDraining = true;
-  
-  // Stop background jobs before disconnecting DB
-  try { await stopCleanup(); } catch {}
+  try {
+    await stopCleanup();
+  } catch {
+    /* ignore */
+  }
 
   server.close(async (err?: Error) => {
-    if (err) {
-      console.error('Error closing HTTP server:', err);
-    }
+    if (err) console.error('Error closing HTTP server:', err);
     try {
       await prisma.$disconnect();
     } catch (e) {
       console.error('Error disconnecting Prisma:', e);
     }
     clearTimeout(forceTimer);
-    console.log('Shutdown complete. Bye!');
-    process.exit(0);
+    console.log('Shutdown complete.');
+    process.exit(err ? 1 : exitCode);
   });
 }
 
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception:', err);
-  gracefulShutdown('uncaughtException');
+  void gracefulShutdown('uncaughtException', 1);
 });
+// A stray rejected promise should be visible but must not take the whole service down.
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection:', reason);
-  gracefulShutdown('unhandledRejection');
 });

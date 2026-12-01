@@ -1,6 +1,0 @@
-import { useNavigate } from "react-router-dom"
-export default function FileUpload() {
-  return (
-    <div className="color:red">FileUpload Component</div>
-  )
-}

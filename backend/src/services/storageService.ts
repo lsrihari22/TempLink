@@ -1,7 +1,8 @@
-import fs from 'fs';
-import fsp from 'fs/promises';
-import path from 'path';
-import { env } from '../env';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { env } from '../env.js';
 
 export type SaveOptions = {
   token: string;
@@ -20,16 +21,15 @@ export type StatResult = {
 };
 
 export type StorageAdapter = {
+  /** Folder where in-flight uploads are written. Must be on the same filesystem as final storage. */
+  tmpDir: string;
   saveFromDisk: (tmpPath: string, opts: SaveOptions) => Promise<SaveResult>;
-  getStream: (storageKey: string) => fs.ReadStream;
+  getStream: (storageKey: string) => Readable;
   stat: (storageKey: string) => Promise<StatResult>;
   delete: (storageKey: string) => Promise<void>;
-  getPublicUrl?: (storageKey: string) => string | null;
+  /** Remove leftover files in tmpDir older than maxAgeMs. Returns how many were removed. */
+  sweepTmp: (maxAgeMs: number) => Promise<number>;
 };
-
-function ensureDirSync(dir: string) {
-  fs.mkdirSync(dir, { recursive: true });
-}
 
 function safeJoin(baseDir: string, key: string): string {
   const absBase = path.resolve(baseDir);
@@ -41,68 +41,81 @@ function safeJoin(baseDir: string, key: string): string {
   return absTarget;
 }
 
-function toPosixKey(...parts: string[]): string {
-  return parts.join('/').replace(/\\+/g, '/');
-}
-
 function sanitizeExt(ext: string): string {
   const lowered = (ext || '').toLowerCase();
-  // Allow only simple dot + alnum extensions
   return /^\.[a-z0-9]{1,8}$/.test(lowered) ? lowered : '';
 }
 
+// Keys are dated folders (UTC) + token + safe extension, e.g. 2026/12/01/ab12...cd.pdf
 function buildStorageKey(token: string, originalName: string): string {
   const now = new Date();
-  const yyyy = String(now.getFullYear());
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
+  const yyyy = String(now.getUTCFullYear());
+  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(now.getUTCDate()).padStart(2, '0');
   const ext = sanitizeExt(path.extname(originalName || ''));
-  return toPosixKey(yyyy, mm, dd, `${token}${ext}`);
+  return [yyyy, mm, dd, `${token}${ext}`].join('/');
 }
 
-// Local adapter implementation
 function makeLocalAdapter(baseDir: string): StorageAdapter {
   const absBase = path.resolve(baseDir);
-  ensureDirSync(absBase);
+  const tmpDir = path.join(absBase, '_tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
 
   return {
-    async saveFromDisk(tmpPath: string, opts: SaveOptions): Promise<SaveResult> {
+    tmpDir,
+    async saveFromDisk(tmpPath, opts) {
       const key = buildStorageKey(opts.token, opts.originalName);
       const absDest = safeJoin(absBase, key);
-      ensureDirSync(path.dirname(absDest));
+      await fsp.mkdir(path.dirname(absDest), { recursive: true });
       await fsp.rename(tmpPath, absDest);
       const st = await fsp.stat(absDest);
       return { storageKey: key, size: st.size };
     },
-    getStream(storageKey: string): fs.ReadStream {
-      const abs = safeJoin(absBase, storageKey);
-      return fs.createReadStream(abs);
+    getStream(storageKey) {
+      return fs.createReadStream(safeJoin(absBase, storageKey));
     },
-    async stat(storageKey: string): Promise<StatResult> {
+    async stat(storageKey) {
       try {
-        const abs = safeJoin(absBase, storageKey);
-        const st = await fsp.stat(abs);
+        const st = await fsp.stat(safeJoin(absBase, storageKey));
         return { exists: true, size: st.size };
       } catch (err: any) {
-        if (err && err.code === 'ENOENT') return { exists: false };
+        if (err?.code === 'ENOENT') return { exists: false };
         throw err;
       }
     },
-    async delete(storageKey: string): Promise<void> {
+    async delete(storageKey) {
       try {
-        const abs = safeJoin(absBase, storageKey);
-        await fsp.unlink(abs);
+        await fsp.unlink(safeJoin(absBase, storageKey));
       } catch (err: any) {
-        if (err && err.code === 'ENOENT') return;
+        if (err?.code === 'ENOENT') return;
         throw err;
       }
     },
-    getPublicUrl: () => null,
+    async sweepTmp(maxAgeMs) {
+      let removed = 0;
+      const cutoff = Date.now() - maxAgeMs;
+      for (const name of await fsp.readdir(tmpDir)) {
+        const abs = path.join(tmpDir, name);
+        try {
+          const st = await fsp.stat(abs);
+          if (st.isFile() && st.mtimeMs < cutoff) {
+            await fsp.unlink(abs);
+            removed += 1;
+          }
+        } catch (err: any) {
+          if (err?.code !== 'ENOENT') console.error('tmp sweep error:', abs, err);
+        }
+      }
+      return removed;
+    },
   };
 }
 
-// Adapter selection (only local for now)
-const storageService: StorageAdapter = makeLocalAdapter(env.STORAGE_LOCAL_DIR);
+function makeAdapter(): StorageAdapter {
+  if (env.STORAGE_TYPE === 's3') {
+    throw new Error('STORAGE_TYPE=s3 is not implemented yet. Use STORAGE_TYPE=local.');
+  }
+  return makeLocalAdapter(env.STORAGE_LOCAL_DIR);
+}
 
-export { storageService };
-
+export const storageService: StorageAdapter = makeAdapter();
