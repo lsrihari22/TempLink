@@ -82,6 +82,48 @@ describe('FileUpload', () => {
     expect(screen.getByText('pdf')).toBeInTheDocument() // extension label on the icon tile
   })
 
+  it('renames a file (the extension stays) and uploads it under the new name', async () => {
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('IMG_20261118_091424.jpg', 'x', 'image/jpeg'))
+
+    await user.click(screen.getByRole('button', { name: 'Rename IMG_20261118_091424.jpg' }))
+    const box = screen.getByLabelText('New name for IMG_20261118_091424.jpg')
+    expect(box).toHaveValue('IMG_20261118_091424') // only the name part is editable
+    expect(screen.getByText('.jpg')).toBeInTheDocument()
+    await user.clear(box)
+    await user.type(box, 'Goa trip{Enter}') // Enter saves the name – it must NOT submit the form
+
+    expect(screen.getByText('Goa trip.jpg')).toBeInTheDocument()
+    expect(screen.getByText(/renamed from IMG_20261118_091424.jpg/)).toBeInTheDocument()
+    expect(api.uploadFormData).not.toHaveBeenCalled()
+
+    await submit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    const uploaded = sent().getAll('files') as File[]
+    expect(uploaded.map((f) => f.name)).toEqual(['Goa trip.jpg'])
+    expect(uploaded[0].type).toBe('image/jpeg')
+  })
+
+  it('refuses names with forbidden characters, and Escape keeps the old name', async () => {
+    const { user, pick } = await setup()
+    await pick(file('notes.txt'))
+    await user.click(screen.getByRole('button', { name: 'Rename notes.txt' }))
+    const box = screen.getByLabelText('New name for notes.txt')
+    await user.clear(box)
+    await user.type(box, 'a/b{Enter}')
+    expect(screen.getByRole('alert')).toHaveTextContent('Names can’t contain')
+    expect(box).toHaveAttribute('aria-invalid', 'true')
+
+    await user.clear(box)
+    await user.type(box, '{Enter}')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name.')
+
+    await user.type(box, 'whatever{Escape}')
+    expect(screen.getByText('notes.txt')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('adds files in several steps, skips duplicates and stops at the file limit', async () => {
     const { pick, listed } = await setup()
     const a = file('a.txt')

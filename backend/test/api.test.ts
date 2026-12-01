@@ -532,6 +532,22 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(malformed.body.error.code, 'BAD_REQUEST');
   });
 
+  it('client-chosen names are cleaned: folders are stripped', async () => {
+    const res = await upload({}, { name: '../../secret/my renamed file.txt' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.files[0].originalName, 'my renamed file.txt');
+    const dl = await download(res.body.data.token);
+    assert.match(dl.headers['content-disposition'], /filename="my renamed file\.txt"/);
+  });
+
+  it('a malformed upload is a client error (400), not a server error', async () => {
+    // A control character in a part header makes the multipart parser reject the whole request.
+    const res = await upload({}, { name: 'bad\u0007name.txt' });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'BAD_REQUEST');
+    await eventually(() => storedFiles().length === 0);
+  });
+
   it('non-ASCII filenames survive upload and download', async () => {
     const token = await uploadToken({}, { name: 'résumé.txt' });
 

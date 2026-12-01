@@ -58,8 +58,10 @@ describe('FileDownload', () => {
     expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
     expect(screen.getByText('2.0 KB')).toBeInTheDocument() // "Size" tile
     expect(screen.getByText(/^(59m \d\ds|1h 0m)$/)).toBeInTheDocument() // "Expires in" tile
-    expect(screen.getByText('2 of 2')).toBeInTheDocument() // "Downloads left" tile
-    expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute('href', `/api/file/${TOKEN}/download`)
+    const button = screen.getByRole('link', { name: 'Download file' })
+    expect(button).toHaveAttribute('href', `/api/file/${TOKEN}/download`)
+    // Downloads left sits right beside the button (same row).
+    expect(within(button.parentElement as HTMLElement).getByText('2 of 2 downloads left')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Files' })).not.toBeInTheDocument()
   })
 
@@ -85,6 +87,14 @@ describe('FileDownload', () => {
     // photo.png is used up: no link, just a label.
     expect(screen.queryByRole('link', { name: 'Download photo.png' })).not.toBeInTheDocument()
     expect(within(rows[1]).getByText('Used up')).toBeInTheDocument()
+  })
+
+  it('warns (amber) when only the last download is left', async () => {
+    vi.mocked(api.getInfo).mockResolvedValue({ data: info({ files: [item('f1', 'report.pdf', 10, 1)] }) })
+    renderAt(`/${TOKEN}`)
+    const meter = (await screen.findByText('1 of 2 downloads left')).parentElement as HTMLElement
+    expect(meter.className).toMatch(/amber/)
+    expect(meter).toHaveAttribute('title', 'This is the last download')
   })
 
   it('explains expired links', async () => {

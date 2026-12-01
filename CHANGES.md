@@ -75,5 +75,10 @@
 - Status reports the real reason a share ended (used up / expired / deleted) instead of always "deleted".
 - Fix found by the browser tests: react-dropzone cancelled drops outside its zone, so page-wide drop did nothing.
 
+## Rename before upload, downloads-left meter (follow-up)
+- Upload form: rename any picked file (pencil; extension kept; forbidden characters refused); the file is sent under the new name. Server also sanitizes every client-chosen name (no folders, no control characters, max 255).
+- Download page: "N of M downloads left" meter (dots; amber for the last download) right beside each download button.
+- Malformed multipart uploads now answer 400 instead of 500. Image previews fall back to the type icon if the browser cannot display the image.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).

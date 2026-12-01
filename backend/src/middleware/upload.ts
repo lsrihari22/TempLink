@@ -22,8 +22,28 @@ export function fixFilenameEncoding(name: string): string {
   return utf8.includes('�') ? name : utf8;
 }
 
+export const MAX_FILE_NAME_LENGTH = 255;
+
+/**
+ * The file name is chosen by the client (and the UI now lets people rename files), so never trust it:
+ * keep only the last path segment (no "../" or folders), drop control characters, trim, and cap the
+ * length while keeping the extension. Recipients see and save files under this name.
+ */
+export function sanitizeFileName(name: string): string {
+  const lastSegment = name.replace(/\\/g, '/').split('/').pop() ?? '';
+  const cleaned = lastSegment
+    .replace(/\s+/g, ' ') // tabs/newlines/runs of spaces → one space (first, so "a<tab>b" stays two words)
+    // eslint-disable-next-line no-control-regex -- removing control characters is the point
+    .replace(/[\u0000-\u001f\u007f]+/g, '')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') return 'file';
+  if (cleaned.length <= MAX_FILE_NAME_LENGTH) return cleaned;
+  const ext = path.extname(cleaned).slice(0, 16);
+  return cleaned.slice(0, MAX_FILE_NAME_LENGTH - ext.length) + ext;
+}
+
 const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
-  file.originalname = fixFilenameEncoding(file.originalname || '');
+  file.originalname = sanitizeFileName(fixFilenameEncoding(file.originalname || ''));
   // Early check on the *claimed* type; resolveFileType re-checks the real bytes after saving.
   if (!isAllowedType(String(file.mimetype || ''), path.extname(file.originalname || ''))) {
     // Shaped like a MulterError so the global error handler turns it into a 400.

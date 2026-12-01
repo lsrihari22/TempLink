@@ -11,6 +11,7 @@ import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
 import { shareTitle } from '../utils/share'
 import { useNow } from '../hooks/useNow'
 import FilePreview from './FilePreview'
+import DownloadsLeft from './DownloadsLeft'
 import PasswordInput from './PasswordInput'
 import Button from './ui/Button'
 import Card from './ui/Card'
@@ -217,22 +218,22 @@ export default function FileDownload() {
         </div>
       </div>
 
-      <dl className="grid grid-cols-3 gap-3">
+      <dl className={`grid gap-3 ${multiple ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
-        {multiple ? (
-          <Stat label="Downloads" value={`${details.maxDownloads} per file`} />
-        ) : (
-          <Stat label="Downloads left" value={`${files[0].remainingDownloads} of ${details.maxDownloads}`} />
-        )}
+        {multiple && <Stat label="Files" value={`${files.length} · ${details.maxDownloads} download${details.maxDownloads === 1 ? '' : 's'} each`} />}
       </dl>
 
       <div className="space-y-2">
         {anyLeft ? (
-          <a className={buttonClasses('primary', 'lg', 'w-full')} href={downloadUrl(token, ticket)} onClick={refreshSoon}>
-            <Download className="h-5 w-5" aria-hidden="true" />
-            {multiple ? 'Download all (.zip)' : 'Download file'}
-          </a>
+          // One file: how many downloads are left sits right next to the button that uses one up.
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
+            {!multiple && <DownloadsLeft left={files[0].remainingDownloads} max={details.maxDownloads} size="md" />}
+            <a className={buttonClasses('primary', 'lg', 'flex-1')} href={downloadUrl(token, ticket)} onClick={refreshSoon}>
+              <Download className="h-5 w-5" aria-hidden="true" />
+              {multiple ? 'Download all (.zip)' : 'Download file'}
+            </a>
+          </div>
         ) : (
           <p className="rounded-lg bg-surface-muted px-3 py-3 text-center text-sm text-fg-muted ring-1 ring-inset ring-line">
             All downloads have been used.
@@ -269,25 +270,25 @@ export default function FileDownload() {
 function FileRow({ file, max, href, onDownload }: { file: FileInfoItem; max: number; href: string; onDownload: () => void }) {
   const left = file.remainingDownloads
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
+    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
       <FilePreview name={file.originalName} mimeType={file.mimeType} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fg" title={file.originalName}>
           {file.originalName}
         </p>
-        <p className="text-xs text-fg-muted">
-          {formatBytes(file.size)} · {left > 0 ? `${left} of ${max} downloads left` : 'no downloads left'}
-        </p>
+        <p className="text-xs text-fg-muted">{formatBytes(file.size)}</p>
       </div>
-      {left > 0 ? (
-        // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
-        <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Download
-        </a>
-      ) : (
-        <span className="text-xs font-medium text-fg-muted">Used up</span>
-      )}
+      {/* Downloads left, right next to the button that uses one up. */}
+      <div className="ml-auto flex items-center gap-2">
+        <DownloadsLeft left={left} max={max} />
+        {left > 0 && (
+          // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
+          <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Download
+          </a>
+        )}
+      </div>
     </li>
   )
 }

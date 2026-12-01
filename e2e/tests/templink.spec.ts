@@ -58,7 +58,13 @@ test('upload, share and download; the link dies after its last download', async 
 
   await page.goto(shareUrl)
   await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeVisible()
-  await expect(page.getByText('1 of 1', { exact: true })).toBeVisible() // "Downloads left" tile
+  // Downloads left is shown right next to the download button (same line).
+  const meter = page.getByText('1 of 1 downloads left')
+  const button = page.getByRole('link', { name: 'Download file' })
+  await expect(meter).toBeVisible()
+  const [m, b] = [await meter.boundingBox(), await button.boundingBox()]
+  expect(Math.abs(m!.y + m!.height / 2 - (b!.y + b!.height / 2))).toBeLessThan(8) // vertically aligned
+  expect(m!.x).toBeLessThan(b!.x) // to the left of the button
 
   expect(await downloadFile(page)).toEqual({ name: 'hello.txt', text: 'hello from e2e' })
 
@@ -139,9 +145,37 @@ test('the uploader can delete the file early', async ({ page }) => {
   await expect(page.getByText('This file has been deleted.')).toBeVisible()
 })
 
+test('files can be renamed before uploading; recipients get the new name', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: 'IMG_20261118_091424.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fake jpeg') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('keep me') },
+  ])
+  await page.getByRole('button', { name: 'Rename IMG_20261118_091424.jpg' }).click()
+  const box = page.getByLabel('New name for IMG_20261118_091424.jpg')
+  await expect(box).toHaveValue('IMG_20261118_091424')
+  await box.fill('Goa trip')
+  await box.press('Enter')
+  await expect(page.getByText('Goa trip.jpg', { exact: true })).toBeVisible()
+  await expect(page.getByText(/renamed from IMG_20261118_091424\.jpg/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Upload 2 files' }).click()
+  const share = page.getByRole('region', { name: 'Share your file' })
+  await expect(share.getByText('Goa trip.jpg')).toBeVisible()
+  const shareUrl = (await share.getByRole('link', { name: SHARE_LINK }).textContent())!.trim()
+
+  await page.goto(shareUrl)
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download Goa trip.jpg' }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe('Goa trip.jpg')
+})
+
 test('the form starts with the server defaults', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByLabel('Max downloads')).toHaveValue('1')
+  // 2 comes from the server (the UI's built-in fallback is 1), so this proves /api/config was applied.
+  await expect(page.getByLabel('Max downloads')).toHaveValue('2')
   await expect(page.getByRole('radio', { name: '1 day' })).toHaveAttribute('aria-checked', 'true')
 })
 

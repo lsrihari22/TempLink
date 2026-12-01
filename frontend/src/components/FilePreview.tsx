@@ -20,11 +20,14 @@ export default function FilePreview({ file, name, mimeType, locked = false, size
   const type = (mimeType || file?.type || '').toLowerCase()
   const isImage = type.startsWith('image/') && Boolean(file)
   const [src, setSrc] = useState<string | null>(null)
+  // The browser couldn't show it (corrupt file, or a format it doesn't support, e.g. some HEIC photos).
+  const [broken, setBroken] = useState(false)
 
   useEffect(() => {
     if (!file || !isImage) return
     const url = URL.createObjectURL(file)
     setSrc(url)
+    setBroken(false)
     return () => {
       URL.revokeObjectURL(url) // free the memory when the preview goes away
       setSrc(null)
@@ -34,8 +37,15 @@ export default function FilePreview({ file, name, mimeType, locked = false, size
   const box = size === 'lg' ? 'h-16 w-16' : 'h-12 w-12'
   const base = `${box} shrink-0 overflow-hidden rounded-xl ring-1 ring-line`
 
-  if (src) {
-    return <img src={src} alt={`Preview of ${name ?? file?.name ?? 'the file'}`} className={`${base} bg-hover object-cover`} />
+  if (src && !broken) {
+    return (
+      <img
+        src={src}
+        alt={`Preview of ${name ?? file?.name ?? 'the file'}`}
+        onError={() => setBroken(true)} // fall back to the type icon below instead of a broken-image icon
+        className={`${base} bg-hover object-cover`}
+      />
+    )
   }
 
   const Icon = locked ? Lock : iconFor(type, name ?? file?.name ?? '')
