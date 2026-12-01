@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2 } from 'lucide-react'
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { UploadData } from '@templink/shared/types'
-import { deleteFile, downloadUrl } from '../services/api'
-import { errorMessage, type UiError } from '../utils/errors'
+import type { ShareStatusItem, UploadData } from '@templink/shared/types'
+import { downloadUrl } from '../services/api'
+import { errorMessage } from '../utils/errors'
+import { useToast } from '../hooks/useToast'
+import { useDeleteShare } from '../hooks/useDeleteShare'
+import ShareButtons from './ShareButtons'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
 import { scrollIntoViewGently } from '../utils/scroll'
 import { useNow } from '../hooks/useNow'
@@ -21,11 +24,19 @@ type LinkManagerProps = {
   files?: File[]
   /** Scroll the panel into view when it appears (after a fresh upload, not after a page refresh). */
   scrollIntoViewOnMount?: boolean
-  /** Called after the uploader deleted the file (with its name, for the confirmation message). */
-  onDeleted?: (originalName: string) => void
+  /** Live status from the server (POST /api/status), if known. */
+  status?: ShareStatusItem
+  /** Called after the uploader deleted the share (with its title, for the confirmation message). */
+  onDeleted?: (title: string) => void
 }
 
-export default function LinkManager({ upload, files: localFiles = [], scrollIntoViewOnMount = false, onDeleted }: LinkManagerProps) {
+export default function LinkManager({
+  upload,
+  files: localFiles = [],
+  scrollIntoViewOnMount = false,
+  status,
+  onDeleted,
+}: LinkManagerProps) {
   const now = useNow(1000)
   const cardRef = useRef<HTMLElement>(null)
   const qrPanelRef = useRef<HTMLDivElement>(null)
@@ -57,9 +68,11 @@ export default function LinkManager({ upload, files: localFiles = [], scrollInto
   const title = shareTitle(upload.files)
   const first = upload.files[0]
   const multiple = upload.files.length > 1
+  const downloads = status ? Object.values(status.downloads).reduce((sum, n) => sum + n, 0) : null
+  const ended = status && status.status !== 'active' ? status.status : null
 
   return (
-    <Card ref={cardRef} className="scroll-mt-6 space-y-6" aria-label="Share your file">
+    <Card ref={cardRef} className={`scroll-mt-6 space-y-6 ${scrollIntoViewOnMount ? 'animate-rise' : ''}`} aria-label="Share your file">
       <div className="flex items-start gap-4">
         <div className="relative shrink-0">
           <FilePreview file={localFileFor(localFiles, first)} name={first.originalName} mimeType={first.mimeType} size="lg" />
@@ -71,7 +84,7 @@ export default function LinkManager({ upload, files: localFiles = [], scrollInto
         </div>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-            <CircleCheck className="h-4 w-4" aria-hidden="true" />
+            <CircleCheck className={`h-4 w-4 ${scrollIntoViewOnMount ? 'animate-pop' : ''}`} aria-hidden="true" />
             Your link is ready
           </p>
           <h2 className="mt-0.5 truncate text-lg font-semibold text-fg" title={title}>
@@ -86,10 +99,22 @@ export default function LinkManager({ upload, files: localFiles = [], scrollInto
               {multiple ? ' per file' : ''}
             </Badge>
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
+            {downloads !== null && (
+              <Badge icon={Check} tone={downloads > 0 ? 'success' : 'neutral'}>
+                Downloaded {downloads} time{downloads === 1 ? '' : 's'}
+              </Badge>
+            )}
             <span className="text-xs text-fg-muted">{formatBytes(upload.totalSize)}</span>
           </div>
         </div>
       </div>
+
+      {ended && (
+        <p className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30" role="status">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {ENDED_TEXT[ended]}
+        </p>
+      )}
 
       {multiple && (
         <ul className="divide-y divide-line rounded-xl ring-1 ring-inset ring-line" aria-label="Files in this link">
@@ -126,6 +151,10 @@ export default function LinkManager({ upload, files: localFiles = [], scrollInto
             {showQr ? 'Hide QR' : 'Show QR'}
           </Button>
         </LinkRow>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-fg-muted">Send via</span>
+          <ShareButtons url={shareUrl} title={title} />
+        </div>
 
         {showQr && (
           <div
@@ -189,6 +218,7 @@ function LinkRow({ label, value, children }: { label: string; value: string; chi
 }
 
 function CopyButton({ value, what }: { value: string; what: string }) {
+  const toast = useToast()
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -197,10 +227,12 @@ function CopyButton({ value, what }: { value: string; what: string }) {
     try {
       await navigator.clipboard.writeText(value)
       setCopied(true)
+      toast({ title: 'Link copied', description: 'Paste it anywhere to share.' })
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => setCopied(false), 2000)
     } catch (error) {
       console.error('Copy failed', error)
+      toast({ title: 'Could not copy the link', tone: 'error' })
     }
   }
 
@@ -223,17 +255,28 @@ function Badge({
   children,
 }: {
   icon: LucideIcon
-  tone?: 'neutral' | 'accent'
+  tone?: 'neutral' | 'accent' | 'success'
   title?: string
   children: ReactNode
 }) {
-  const colors = tone === 'accent' ? 'bg-accent-50 dark:bg-accent-500/10 text-accent-800 dark:text-accent-300 ring-accent-200 dark:ring-accent-500/30' : 'bg-hover text-fg-soft ring-line'
+  const colors = {
+    accent: 'bg-accent-50 dark:bg-accent-500/10 text-accent-800 dark:text-accent-300 ring-accent-200 dark:ring-accent-500/30',
+    success: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-500/30',
+    neutral: 'bg-hover text-fg-soft ring-line',
+  }[tone]
   return (
     <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${colors}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       {children}
     </span>
   )
+}
+
+const ENDED_TEXT: Record<Exclude<ShareStatusItem['status'], 'active'>, string> = {
+  expired: 'This link has expired and no longer works.',
+  exhausted: 'All downloads have been used – this link no longer works.',
+  deleted: 'This link was deleted.',
+  missing: 'This link no longer exists.',
 }
 
 function timeLeftLabel(ms: number): string {
@@ -247,26 +290,7 @@ function isLocalhost(): boolean {
 
 function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteKey: string; onDeleted: () => void }) {
   const [confirming, setConfirming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState<UiError | null>(null)
-
-  async function handleDelete() {
-    setDeleting(true)
-    setError(null)
-    try {
-      const res = await deleteFile(token, deleteKey)
-      // Already gone (cleaned up after expiry, or deleted in another tab) is what the user wanted anyway.
-      if ('error' in res && res.error.code !== 'DELETED' && res.error.code !== 'NOT_FOUND') {
-        setError(res.error)
-        setDeleting(false)
-        return
-      }
-      onDeleted()
-    } catch {
-      setError({ code: 'NETWORK', message: 'Network error' })
-      setDeleting(false)
-    }
-  }
+  const { deleting, error, run: handleDelete } = useDeleteShare(token, deleteKey, onDeleted)
 
   return (
     <div className="space-y-2 sm:max-w-xs sm:text-right">

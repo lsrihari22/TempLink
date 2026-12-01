@@ -25,3 +25,10 @@ export function normalizeUpload(raw: unknown): UploadData | null {
   }
   return null
 }
+
+/** Pasted screenshots are all called "image.png"; give them a unique, readable name. */
+export function renamePasted(file: File): File {
+  if (!/^image\.(png|jpe?g|gif|webp)$/i.test(file.name)) return file
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-')
+  return new File([file], `pasted-${stamp}${file.name.slice(5)}`, { type: file.type, lastModified: file.lastModified })
+}

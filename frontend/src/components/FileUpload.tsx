@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
@@ -10,6 +10,7 @@ import { useConfig } from '../hooks/useConfig'
 import { useNow } from '../hooks/useNow'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../utils/format'
+import { renamePasted } from '../utils/share'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
 import PasswordInput from './PasswordInput'
@@ -92,6 +93,57 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     setNotice(skipped ? `Only ${config.maxFiles} files fit in one link; ${skipped} not added.` : null)
     if (state.status !== 'loading') setState({ status: 'idle' })
   }
+
+  // Drop files anywhere on the page, or paste them (Ctrl+V). Window-level listeners; the latest
+  // addFiles is read through a ref so the listeners don't need re-registering on every render.
+  const [dragOver, setDragOver] = useState(false)
+  const addFilesRef = useRef(addFiles)
+  useEffect(() => {
+    addFilesRef.current = addFiles
+  })
+  useEffect(() => {
+    let depth = 0 // dragenter/dragleave fire for every child element; count to know when we really left
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragOver(true)
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragOver(false)
+    }
+    const onOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault() // allows dropping anywhere (instead of the browser opening the file)
+    }
+    const onDrop = (e: DragEvent) => {
+      depth = 0
+      setDragOver(false)
+      // The drop zone handles its own drops (React runs first and marks the event handled).
+      if (!hasFiles(e) || e.defaultPrevented) return
+      e.preventDefault()
+      addFilesRef.current(Array.from(e.dataTransfer?.files ?? []))
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      const pasted = Array.from(e.clipboardData?.files ?? [])
+      if (pasted.length === 0) return // normal text paste (e.g. into the password box)
+      e.preventDefault()
+      addFilesRef.current(pasted.map(renamePasted))
+    }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('drop', onDrop)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('drop', onDrop)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [])
 
   function removeFile(index: number) {
     setFiles((current) => current.filter((_, i) => i !== index))
@@ -228,6 +280,18 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
 
   return (
     <Card>
+      {dragOver && (
+        <div
+          aria-hidden="true"
+          data-testid="drop-overlay"
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-brand-600/10 p-6 backdrop-blur-sm"
+        >
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-3xl border-4 border-dashed border-brand-500 text-brand-700 dark:text-brand-300">
+            <CloudUpload className="h-12 w-12 animate-bounce" />
+            <p className="text-lg font-semibold">Drop files to add them</p>
+          </div>
+        </div>
+      )}
       <form className="space-y-6" onSubmit={handleSubmit}>
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Share files</h1>
@@ -398,7 +462,13 @@ type DropAreaProps = {
 }
 
 function DropArea({ files, config, totalSize, onAdd, onRemove }: DropAreaProps) {
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop: onAdd, multiple: true })
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop: onAdd,
+    multiple: true,
+    // By default react-dropzone cancels every drop OUTSIDE its zone (so the browser doesn't open the file).
+    // We accept drops anywhere on the page ourselves (see FileUpload), so turn that off.
+    preventDropOnDocument: false,
+  })
   const overTotal = totalSize > config.maxTotalSizeBytes
   const full = files.length >= config.maxFiles
 
@@ -430,6 +500,11 @@ function DropArea({ files, config, totalSize, onAdd, onRemove }: DropAreaProps) 
             </p>
             <p className="mt-1 text-xs text-fg-muted">
               Any file type · up to {config.maxFiles} files · {formatBytes(config.maxTotalSizeBytes)} in total
+            </p>
+            <p className="mt-1 text-xs text-fg-muted">
+              Tip: drop files anywhere on the page, or paste them with{' '}
+              <kbd className="rounded border border-line-strong px-1 font-sans text-[10px]">Ctrl</kbd>+
+              <kbd className="rounded border border-line-strong px-1 font-sans text-[10px]">V</kbd>
             </p>
           </div>
         </div>

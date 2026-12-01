@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { PublicConfig, UploadData } from '@templink/shared/types'
@@ -98,6 +98,49 @@ describe('FileUpload', () => {
     await pick(file('a.txt'), file('b.txt'), file('c.txt'), file('d.txt'))
     expect(listed()).toEqual(['a.txt', 'b.txt', 'c.txt'])
     expect(screen.getByText('Only 3 files fit in one link; 1 not added.')).toBeInTheDocument()
+  })
+
+  it('adds files pasted with Ctrl+V (screenshots get a unique name)', async () => {
+    const { listed } = await setup()
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [file('image.png', 'x', 'image/png')] } })
+    act(() => {
+      window.dispatchEvent(paste)
+    })
+    await waitFor(() => expect(listed()[0]).toMatch(/^pasted-.*.png$/))
+    expect(paste.defaultPrevented).toBe(true)
+  })
+
+  it('ignores ordinary text pastes', async () => {
+    const { listed } = await setup()
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [] } })
+    act(() => {
+      window.dispatchEvent(paste)
+    })
+    expect(listed()).toEqual([])
+    expect(paste.defaultPrevented).toBe(false) // the text still lands where it was pasted
+  })
+
+  it('accepts files dropped anywhere on the page, with an overlay while dragging', async () => {
+    const { listed } = await setup()
+    const dataTransfer = { types: ['Files'], files: [file('dropped.txt')] }
+    // Fired at an element outside the drop zone and bubbling up, like a real drop on the page: it passes
+    // react-dropzone's document listeners on the way (dispatching on window directly would skip them).
+    const fire = (type: string) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'dataTransfer', { value: dataTransfer })
+      act(() => {
+        document.body.dispatchEvent(e)
+      })
+      return e
+    }
+    fire('dragenter')
+    expect(screen.getByTestId('drop-overlay')).toBeInTheDocument()
+    expect(fire('dragover').defaultPrevented).toBe(true) // tells the browser a drop is allowed here
+    fire('drop')
+    expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument()
+    await waitFor(() => expect(listed()).toEqual(['dropped.txt']))
   })
 
   it('prefills max downloads and expiry with the server defaults', async () => {
