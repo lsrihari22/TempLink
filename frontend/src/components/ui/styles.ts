@@ -13,10 +13,10 @@ const variants: Record<ButtonVariant, string> = {
   primary:
     'bg-brand-600 text-white shadow-sm hover:bg-brand-700 active:bg-brand-800 focus-visible:outline-brand-600',
   secondary:
-    'bg-white text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-brand-600',
+    'bg-surface text-fg-soft shadow-sm ring-1 ring-inset ring-line-strong hover:bg-surface-muted active:bg-hover focus-visible:outline-brand-600',
   danger: 'bg-red-600 text-white shadow-sm hover:bg-red-700 active:bg-red-800 focus-visible:outline-red-600',
-  ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-brand-600',
-  'danger-ghost': 'text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:outline-red-600',
+  ghost: 'text-fg-soft hover:bg-hover hover:text-fg focus-visible:outline-brand-600',
+  'danger-ghost': 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300 focus-visible:outline-red-600',
 }
 
 const sizes: Record<ButtonSize, string> = {
@@ -30,10 +30,10 @@ export function buttonClasses(variant: ButtonVariant = 'primary', size: ButtonSi
 }
 
 export const inputClasses =
-  'block w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 ' +
-  'placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-600 ' +
-  'invalid:ring-red-400 disabled:bg-slate-50'
+  'block w-full rounded-lg border-0 bg-surface px-3 py-2 text-sm text-fg shadow-sm ring-1 ring-inset ring-line-strong ' +
+  'placeholder:text-fg-muted focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-600 ' +
+  'invalid:ring-red-400 disabled:bg-surface-muted'
 
-export const labelClasses = 'block text-sm font-medium text-slate-700'
+export const labelClasses = 'block text-sm font-medium text-fg-soft'
 
-export const hintClasses = 'text-xs text-slate-500'
+export const hintClasses = 'text-xs text-fg-muted'

@@ -117,6 +117,31 @@ test('the share panel and the QR code scroll into view', async ({ page }) => {
   await expect(page.locator('#qr-panel')).toBeInViewport({ ratio: 0.9 })
 })
 
+test('dark mode is the default; the toggle switches to light and is remembered', async ({ page }) => {
+  const html = page.locator('html')
+  const pageBackground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+
+  await page.goto('/')
+  await expect(html).toHaveClass(/dark/)
+  expect(await pageBackground()).toBe('rgb(2, 6, 23)') // slate-950
+
+  await page.getByRole('button', { name: 'Switch to light mode' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+  expect(await pageBackground()).toBe('rgb(248, 250, 252)') // slate-50
+
+  await page.reload()
+  await expect(html).not.toHaveClass(/dark/) // choice remembered
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click()
+  await expect(html).toHaveClass(/dark/)
+})
+
+test('the theme is applied before the app loads (no white flash)', async ({ page }) => {
+  // Block the React app entirely: only index.html's tiny inline script can set the theme now.
+  await page.route('**/src/main.tsx', (route) => route.abort())
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+})
+
 test('share links survive a page refresh', async ({ page }) => {
   const shareUrl = await uploadFile(page)
   await page.reload()

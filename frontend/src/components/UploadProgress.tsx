@@ -12,12 +12,12 @@ export default function UploadProgress({ progress, status }: UploadProgressProps
 
   return (
     <div className="space-y-1.5">
-      <div className="flex justify-between text-xs font-medium text-slate-600">
+      <div className="flex justify-between text-xs font-medium text-fg-soft">
         <span>{done ? 'Upload complete' : 'Uploading…'}</span>
         <span className="tabular-nums">{clamped}%</span>
       </div>
       <div
-        className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
+        className="h-2 w-full overflow-hidden rounded-full bg-line"
         role="progressbar"
         aria-label="Upload progress"
         aria-valuemin={0}
