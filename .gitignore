@@ -1,7 +1,9 @@
 node_modules/
-**/.env*
+**/.env
+**/.env.local
+**/.env.*.local
 uploads/
 dist/
 build/
+*.tsbuildinfo
 .DS_Store
-Notes

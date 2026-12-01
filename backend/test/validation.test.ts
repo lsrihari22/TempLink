@@ -1,0 +1,44 @@
+import './setup.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseUploadOptions } from '../src/middleware/validation.js';
+import { TOKEN_REGEX, generateToken } from '../src/utils/token.js';
+
+const NOW = Date.UTC(2026, 0, 1, 12, 0, 0);
+const hours = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
+
+test('empty body is valid (defaults apply server-side)', () => {
+  assert.deepEqual(parseUploadOptions({}, NOW), { ok: true, value: {} });
+});
+
+test('expiresAt: must be valid, future, and within the max TTL', () => {
+  assert.equal(parseUploadOptions({ expiresAt: 'nope' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ expiresAt: hours(-1) }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ expiresAt: hours(169) }, NOW).ok, false);
+  const ok = parseUploadOptions({ expiresAt: hours(24) }, NOW);
+  assert.equal(ok.ok, true);
+});
+
+test('maxDownloads: integer between 1 and the cap', () => {
+  assert.equal(parseUploadOptions({ maxDownloads: '0' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ maxDownloads: '11' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ maxDownloads: '1.5' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ maxDownloads: 'abc' }, NOW).ok, false);
+  const r = parseUploadOptions({ maxDownloads: '3' }, NOW);
+  assert.deepEqual(r.ok && r.value.maxDownloads, 3);
+});
+
+test('password: optional, length-bounded', () => {
+  assert.equal(parseUploadOptions({ password: 'abc' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ password: 'x'.repeat(129) }, NOW).ok, false);
+  const r = parseUploadOptions({ password: 'secret1' }, NOW);
+  assert.equal(r.ok && r.value.password, 'secret1');
+  const none = parseUploadOptions({ password: '' }, NOW);
+  assert.equal(none.ok && none.value.password, undefined);
+});
+
+test('tokens: generated tokens match the validator', () => {
+  for (let i = 0; i < 50; i++) assert.match(generateToken(), TOKEN_REGEX);
+  assert.equal(TOKEN_REGEX.test('short'), false);
+  assert.equal(TOKEN_REGEX.test('../../etc/passwd/aaa'), false);
+});

@@ -1,118 +1,163 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { Link, useParams } from 'react-router-dom'
 
-import { getInfo } from '../services/api'
-import type { ErrorCode, FileInfoData } from '@templink/shared/types'
+import type { FileInfoData } from '@templink/shared/types'
+import { downloadUrl, getInfo, unlock } from '../services/api'
+import { errorMessage, type UiError } from '../utils/errors'
+import { formatBytes, formatDate } from '../utils/format'
 
 const TOKEN_REGEX = /^[a-f0-9]{20}$/i
 
 type InfoState =
-  | { status: 'idle' | 'loading' }
+  | { status: 'loading' }
   | { status: 'success'; data: FileInfoData }
-  | { status: 'error'; error: { code: ErrorCode | 'NETWORK'; message: string } }
+  | { status: 'error'; error: UiError }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return 'Unknown size'
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-  const value = bytes / 1024 ** i
-  return `${value.toFixed(value >= 10 || i === 0 ? 0 : 1)} ${units[i]}`
-}
-
-function formatDate(value: string | Date): string {
-  const date = value instanceof Date ? value : new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Unknown'
-  return date.toLocaleString()
-}
-
-const errorMessages: Partial<Record<ErrorCode | 'NETWORK', string>> = {
-  NOT_FOUND: 'No file found for this link.',
-  DELETED: 'This file has been deleted.',
-  EXPIRED: 'This file has expired.',
-  LIMIT_REACHED: 'The download limit for this file has been reached.',
-  INVALID_FILE: 'File no longer available.',
-  BAD_REQUEST: 'Invalid request for this link.',
-  RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
-  INTERNAL: 'Something went wrong. Please try again later.',
-  NETWORK: 'Unable to load file details. Check your connection and retry.',
-}
+type Unlocked = { ticket: string; expiresAt: number; file: FileInfoData }
 
 export default function FileDownload() {
-  const params = useParams<{ token: string }>()
-  const token = params.token?.trim() ?? ''
-  const validToken = useMemo(() => TOKEN_REGEX.test(token), [token])
-  const [infoState, setInfoState] = useState<InfoState>({ status: 'idle' })
+  const token = useParams<{ token: string }>().token?.trim() ?? ''
+  const validToken = TOKEN_REGEX.test(token)
+
+  const [info, setInfo] = useState<InfoState>({ status: 'loading' })
+  const [unlocked, setUnlocked] = useState<Unlocked | null>(null)
+  const [password, setPassword] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
+  const [unlockError, setUnlockError] = useState<UiError | null>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   const fetchInfo = useCallback(() => {
-    if (!token || !validToken) {
-      setInfoState({ status: 'idle' })
-      return
-    }
+    if (!validToken) return () => {}
     let cancelled = false
-    setInfoState({ status: 'loading' })
     getInfo(token)
       .then((res) => {
         if (cancelled) return
-        if ('error' in res) setInfoState({ status: 'error', error: res.error })
-        else setInfoState({ status: 'success', data: res.data })
+        setInfo('error' in res ? { status: 'error', error: res.error } : { status: 'success', data: res.data })
       })
       .catch(() => {
-        if (cancelled) return
-        setInfoState({ status: 'error', error: { code: 'NETWORK', message: 'Network error' } })
+        if (!cancelled) setInfo({ status: 'error', error: { code: 'NETWORK', message: 'Network error' } })
       })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [token, validToken])
 
-  useEffect(() => { fetchInfo() }, [fetchInfo])
+  useEffect(() => {
+    setInfo({ status: 'loading' })
+    setUnlocked(null)
+    setPassword('')
+    setUnlockError(null)
+    return fetchInfo()
+  }, [fetchInfo])
 
-  if (!token) {
-    return <div className="p-6">Missing token.</div>
+  // Tick so an expired unlock ticket sends the user back to the password form.
+  useEffect(() => {
+    if (!unlocked) return
+    const id = window.setInterval(() => setNow(Date.now()), 5_000)
+    return () => window.clearInterval(id)
+  }, [unlocked])
+
+  async function handleUnlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (unlocking || !password) return
+    setUnlocking(true)
+    setUnlockError(null)
+    try {
+      const res = await unlock(token, password)
+      if ('error' in res) {
+        setUnlockError(res.error)
+        // The file may have expired / been used up while the form was open.
+        if (res.error.code !== 'INVALID_PASSWORD' && res.error.code !== 'RATE_LIMITED') {
+          setInfo({ status: 'error', error: res.error })
+        }
+      } else {
+        setNow(Date.now())
+        setUnlocked({ ticket: res.data.ticket, expiresAt: new Date(res.data.ticketExpiresAt).getTime(), file: res.data.file })
+        setPassword('')
+      }
+    } catch {
+      setUnlockError({ code: 'NETWORK', message: 'Network error' })
+    } finally {
+      setUnlocking(false)
+    }
   }
 
-  if (!validToken) {
-    return <div className="p-6">Invalid token.</div>
-  }
+  if (!validToken) return <Shell><p>Invalid link.</p></Shell>
 
-  if (infoState.status === 'loading') {
-    return <div className="p-6">Loading file details…</div>
-  }
+  if (info.status === 'loading') return <Shell><p>Loading file details…</p></Shell>
 
-  if (infoState.status === 'error') {
-    const message = errorMessages[infoState.error.code] ?? infoState.error.message
+  if (info.status === 'error') {
     return (
-      <div className="p-6 space-y-3">
+      <Shell>
         <div className="text-lg font-semibold">Unable to load file</div>
-        <p className="text-sm text-gray-500">{message}</p>
-        <button
-          className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100"
-          onClick={() => fetchInfo()}
-          type="button"
-        >
-          Retry
-        </button>
-        <Link className="text-blue-600 underline" to="/">
-          Go back to uploads
+        <p className="text-sm text-gray-500">{errorMessage(info.error)}</p>
+        {(info.error.code === 'NETWORK' || info.error.code === 'INTERNAL' || info.error.code === 'RATE_LIMITED') && (
+          <button
+            className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100"
+            onClick={() => {
+              setInfo({ status: 'loading' })
+              fetchInfo()
+            }}
+            type="button"
+          >
+            Retry
+          </button>
+        )}
+        <Link className="block text-blue-600 underline" to="/">
+          Upload a file
         </Link>
-      </div>
+      </Shell>
     )
   }
 
-  if (infoState.status !== 'success') {
-    return null
+  const ticketValid = unlocked !== null && unlocked.expiresAt > now
+  const details = ticketValid ? unlocked.file : info.data
+
+  // Locked: ask for the password first.
+  if (details.passwordProtected && !ticketValid) {
+    return (
+      <Shell>
+        <h2 className="text-2xl font-semibold">Password required</h2>
+        <p className="text-sm text-gray-500">
+          This file is protected. {info.data.remainingDownloads} of {info.data.maxDownloads} downloads left, expires{' '}
+          {formatDate(info.data.expiresAt)}.
+        </p>
+        {unlocked && <p className="text-sm text-amber-600">Your unlock expired. Enter the password again.</p>}
+        <form className="space-y-3" onSubmit={handleUnlock}>
+          <input
+            type="password"
+            autoComplete="off"
+            autoFocus
+            className="w-full rounded border border-gray-300 px-3 py-2"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-label="Password"
+          />
+          {unlockError && (
+            <p className="text-sm text-red-600" role="alert">
+              {errorMessage(unlockError)}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={unlocking || !password}
+            className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+          >
+            {unlocking ? 'Checking…' : 'Unlock'}
+          </button>
+        </form>
+      </Shell>
+    )
   }
 
-  const details = infoState.data
-  const downloadUrl = `${import.meta.env.VITE_API_URL}/file/${token}/download`
-  function onDownloadClick() {
-    // After download, refetch to update remaining count
-    setTimeout(() => fetchInfo(), 1500)
-  }
+  const href = downloadUrl(token, ticketValid ? unlocked.ticket : undefined)
 
   return (
-    <div className="p-6 space-y-4">
+    <Shell>
       <div>
-        <h2 className="text-2xl font-semibold">Download File</h2>
+        <h2 className="text-2xl font-semibold">Download file</h2>
         <p className="text-sm text-gray-500">Token: {token}</p>
       </div>
 
@@ -127,15 +172,16 @@ export default function FileDownload() {
           <span className="font-medium">Expires:</span> {formatDate(details.expiresAt)}
         </div>
         <div>
-          <span className="font-medium">Remaining downloads:</span>{' '}
-          {details.remainingDownloads} of {details.maxDownloads}
+          <span className="font-medium">Remaining downloads:</span> {info.data.remainingDownloads} of{' '}
+          {info.data.maxDownloads}
         </div>
       </div>
 
       <a
         className="inline-flex items-center justify-center rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
-        href={downloadUrl}
-        onClick={onDownloadClick}
+        href={href}
+        // Refresh the remaining count shortly after the browser starts the download.
+        onClick={() => window.setTimeout(fetchInfo, 1500)}
       >
         Download file
       </a>
@@ -143,6 +189,10 @@ export default function FileDownload() {
       <Link className="block text-sm text-blue-600 underline" to="/">
         Upload another file
       </Link>
-    </div>
+    </Shell>
   )
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-xl space-y-4 rounded border border-gray-200 bg-white p-6 shadow-sm">{children}</div>
 }

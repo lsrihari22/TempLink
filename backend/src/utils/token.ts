@@ -1,8 +1,8 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
-function generateToken() : string {
-    const token = crypto.randomBytes(10).toString('hex');
-    return token;
+// 10 random bytes -> 20 hex chars (80 bits of entropy).
+export const TOKEN_REGEX = /^[a-f0-9]{20}$/i;
+
+export function generateToken(): string {
+  return crypto.randomBytes(10).toString('hex');
 }
-
-export { generateToken };

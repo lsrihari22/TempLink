@@ -1,55 +1,81 @@
-import { Response, Request, NextFunction } from "express";
-import { env } from "../env";
+import fs from 'node:fs';
+import type { NextFunction, Request, Response } from 'express';
+import { env } from '../env.js';
+import { TOKEN_REGEX } from '../utils/token.js';
+
+export type ValidatedUpload = {
+  expiresAt?: Date;
+  maxDownloads?: number;
+  password?: string;
+};
 
 function badRequest(res: Response, message: string) {
   return res.status(400).json({ error: { code: 'BAD_REQUEST', message } });
 }
 
+/** Multer has already written the file to disk by the time options are validated; remove it on failure. */
+export function discardUploadedFile(req: Request) {
+  const p = (req as any).file?.path as string | undefined;
+  if (p) fs.promises.unlink(p).catch(() => {});
+}
+
 export function validateTokenParam(req: Request, res: Response, next: NextFunction) {
-    const token = String((req.params as any)?.token || '');
-    if (!/^[a-f0-9]{20}$/i.test(token)) {
-        return badRequest(res, 'Invalid token');
+  const token = String((req.params as any)?.token || '');
+  if (!TOKEN_REGEX.test(token)) {
+    return badRequest(res, 'Invalid token');
+  }
+  next();
+}
+
+type Parsed = { ok: true; value: ValidatedUpload } | { ok: false; message: string };
+
+/** Pure parser (easy to unit test). `body` is the multipart text fields. */
+export function parseUploadOptions(body: Record<string, unknown>, now = Date.now()): Parsed {
+  const out: ValidatedUpload = {};
+
+  const expiresAtRaw = body.expiresAt;
+  if (typeof expiresAtRaw === 'string' && expiresAtRaw.trim()) {
+    const parsed = new Date(expiresAtRaw);
+    if (Number.isNaN(parsed.getTime())) return { ok: false, message: 'Invalid expiresAt' };
+    if (parsed.getTime() <= now) return { ok: false, message: 'expiresAt must be in the future' };
+    const maxMs = env.MAX_EXPIRY_HOURS * 60 * 60 * 1000;
+    if (parsed.getTime() > now + maxMs) {
+      return { ok: false, message: `expiresAt cannot be more than ${env.MAX_EXPIRY_HOURS} hours from now` };
     }
-    next();
+    out.expiresAt = parsed;
+  }
+
+  const maxRaw = body.maxDownloads;
+  if (maxRaw !== undefined && maxRaw !== '') {
+    const n = typeof maxRaw === 'number' ? Math.trunc(maxRaw) : Number(String(maxRaw).trim());
+    if (!Number.isInteger(n)) return { ok: false, message: 'maxDownloads must be a positive integer' };
+    if (n < 1) return { ok: false, message: 'maxDownloads must be at least 1' };
+    if (n > env.MAX_DOWNLOADS_CAP) {
+      return { ok: false, message: `maxDownloads cannot exceed ${env.MAX_DOWNLOADS_CAP}` };
+    }
+    out.maxDownloads = n;
+  }
+
+  const pw = body.password;
+  if (typeof pw === 'string' && pw.length > 0) {
+    if (pw.length < env.PASSWORD_MIN_LENGTH) {
+      return { ok: false, message: `password must be at least ${env.PASSWORD_MIN_LENGTH} characters` };
+    }
+    if (pw.length > env.PASSWORD_MAX_LENGTH) {
+      return { ok: false, message: `password must be at most ${env.PASSWORD_MAX_LENGTH} characters` };
+    }
+    out.password = pw;
+  }
+
+  return { ok: true, value: out };
 }
 
 export function validateUploadOptions(req: Request, res: Response, next: NextFunction) {
-    const body: any = (req as any).body || {};
-
-    const now = Date.now();
-    let expiresAt: Date | undefined;
-    const expiresAtRaw = body.expiresAt as string | undefined;
-    if (expiresAtRaw) {
-        const parsedExpiresAt = new Date(expiresAtRaw);
-        if(isNaN(parsedExpiresAt.getTime())){
-            return badRequest(res, 'Invalid expiresAt');
-        }
-        if(parsedExpiresAt.getTime() <= now){
-            return badRequest(res, 'expiresAt must be in the future');
-        }
-        expiresAt = parsedExpiresAt;
-    }
-
-    let maxDownloads: string | number | undefined;
-    const maxDownloadsRaw = body.maxDownloads as string | number | undefined;
-    const CAP = env.MAX_DOWNLOADS_CAP;
-
-    if(typeof maxDownloadsRaw !== 'undefined'){
-        const n = typeof maxDownloadsRaw === 'string'? parseInt(String(maxDownloadsRaw),10) : Math.trunc(maxDownloadsRaw);
-        if(!Number.isFinite(n) ){
-            return badRequest(res, 'maxDownloads must be a positive integer');
-        }else if(n < 1){
-            return badRequest(res, 'maxDownloads must be at least 1');
-        }else if(n > CAP){
-            return badRequest(res, `maxDownloads cannot exceed ${CAP}`);
-        }
-        maxDownloads = n;
-    }
-
-    (res as any).locals = (res as any).locals || {};
-    (res as any).locals.validatedUpload = { expiresAt, maxDownloads } as {
-        expiresAt?: Date;
-        maxDownloads?: number;
-    };
-    next();
+  const parsed = parseUploadOptions((req.body ?? {}) as Record<string, unknown>);
+  if (!parsed.ok) {
+    discardUploadedFile(req);
+    return badRequest(res, parsed.message);
+  }
+  res.locals.validatedUpload = parsed.value;
+  next();
 }

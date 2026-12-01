@@ -1,15 +1,15 @@
 {
   "name": "templink",
   "private": true,
-  "workspaces": ["frontend", "backend", "shared"],
   "scripts": {
     "dev": "concurrently -n FE,BE -c blue,green \"pnpm --filter frontend dev\" \"pnpm --filter backend dev\"",
     "dev:fe": "pnpm --filter frontend dev",
     "dev:be": "pnpm --filter backend dev",
     "build": "pnpm -r build",
     "cleanup": "pnpm --filter backend cleanup",
-    "lint": "pnpm -r lint",
-    "typecheck": "pnpm -r typecheck"
+    "test": "pnpm --filter backend test",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

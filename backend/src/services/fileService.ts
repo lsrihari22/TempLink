@@ -1,6 +1,6 @@
-import { env } from "../env";
-import { prisma } from "../database/client";
-import type { File as FileModel } from "@prisma/client";
+import { env } from '../env.js';
+import { prisma } from '../database/client.js';
+import type { File as FileModel } from '@prisma/client';
 
 export type FileRecord = {
   token: string;
@@ -13,7 +13,10 @@ export type FileRecord = {
   maxDownloads: number;
   downloadCount: number;
   isDeleted: boolean;
+  passwordHash: string | null;
 };
+
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted';
 
 export type FileInfoDTO = {
   token: string;
@@ -25,11 +28,15 @@ export type FileInfoDTO = {
   downloadCount: number;
   maxDownloads: number;
   remainingDownloads: number;
-  status: 'active' | 'expired' | 'deleted';
+  passwordProtected: boolean;
+  status: FileStatus;
 };
 
-function isExpiredDate(d: Date): boolean {
-  return d.getTime() <= Date.now();
+export function statusOf(r: Pick<FileRecord, 'isDeleted' | 'expiresAt' | 'downloadCount' | 'maxDownloads'>): FileStatus {
+  if (r.isDeleted) return 'deleted';
+  if (r.expiresAt.getTime() <= Date.now()) return 'expired';
+  if (r.downloadCount >= r.maxDownloads) return 'exhausted';
+  return 'active';
 }
 
 function mapDbToRecord(row: FileModel): FileRecord {
@@ -44,93 +51,96 @@ function mapDbToRecord(row: FileModel): FileRecord {
     maxDownloads: row.maxDownloads,
     downloadCount: row.downloadCount,
     isDeleted: row.isDeleted,
+    passwordHash: row.passwordHash,
+  };
+}
+
+export function toInfo(r: FileRecord): FileInfoDTO {
+  return {
+    token: r.token,
+    originalName: r.originalName,
+    mimeType: r.mimeType,
+    size: r.size,
+    createdAt: r.createdAt,
+    expiresAt: r.expiresAt,
+    downloadCount: r.downloadCount,
+    maxDownloads: r.maxDownloads,
+    remainingDownloads: Math.max(r.maxDownloads - r.downloadCount, 0),
+    passwordProtected: r.passwordHash !== null,
+    status: statusOf(r),
   };
 }
 
 export async function create(input: {
   token: string;
-  storageKey?: string;
-  storagePath?: string;
+  storageKey: string;
   originalName: string;
   mimeType: string;
   size: number;
   expiresAt?: Date;
-  expiresInMs?: number;
   maxDownloads?: number;
+  passwordHash?: string | null;
 }): Promise<FileRecord> {
-  const token = input.token;
-  const expiresAt = input.expiresAt ?? new Date(Date.now() + (input.expiresInMs ?? env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000));
-  const storagePath = input.storageKey ?? input.storagePath ?? '';
-
+  const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
     const row = await prisma.file.create({
       data: {
-        token,
+        token: input.token,
         originalName: input.originalName,
         fileSize: BigInt(input.size),
         mimeType: input.mimeType,
-        storagePath,
+        storagePath: input.storageKey,
         expiresAt,
         maxDownloads: input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS,
+        passwordHash: input.passwordHash ?? null,
       },
     });
     return mapDbToRecord(row);
   } catch (err: any) {
-    if (err && err.code === 'P2002') {
-      throw new Error('TOKEN_CONFLICT');
-    }
+    if (err?.code === 'P2002') throw new Error('TOKEN_CONFLICT');
     throw err;
   }
 }
 
 export async function get(token: string): Promise<FileRecord | null> {
   const row = await prisma.file.findUnique({ where: { token } });
-  if (!row) return null;
-  return mapDbToRecord(row);
+  return row ? mapDbToRecord(row) : null;
 }
 
-export async function getInfo(token: string): Promise<FileInfoDTO | null> {
-  const row = await prisma.file.findUnique({ where: { token } });
-  if (!row) return null;
-  const status: FileInfoDTO['status'] = row.isDeleted ? 'deleted' : isExpiredDate(row.expiresAt) ? 'expired' : 'active';
-  return {
-    token: row.token,
-    originalName: row.originalName,
-    mimeType: row.mimeType,
-    size: Number(row.fileSize),
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    downloadCount: row.downloadCount,
-    maxDownloads: row.maxDownloads,
-    remainingDownloads: Math.max(row.maxDownloads - row.downloadCount, 0),
-    status,
-  };
-}
-
+/**
+ * Atomically claims one download. The conditional UPDATE means two concurrent requests
+ * can never push downloadCount past maxDownloads.
+ */
 export async function consumeDownload(token: string): Promise<{ record: FileRecord; shouldDelete: boolean } | null> {
   const rows = await prisma.$queryRaw<FileModel[]>`
-      UPDATE "files"
-      SET "downloadCount" = "downloadCount" + 1
-      WHERE "token" = ${token}
-        AND NOT "isDeleted"
-        AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
-        AND "downloadCount" < "maxDownloads"
-      RETURNING *
-    `;
-  if (!rows || rows.length === 0) {
-    return null;
-  }
-  const updated = rows[0];
-  const record = mapDbToRecord(updated);
-  const shouldDelete = record.downloadCount >= record.maxDownloads;
-  return { record, shouldDelete };
+    UPDATE "files"
+    SET "downloadCount" = "downloadCount" + 1,
+        "lastDownloadAt" = (NOW() AT TIME ZONE 'UTC')
+    WHERE "token" = ${token}
+      AND NOT "isDeleted"
+      AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
+      AND "downloadCount" < "maxDownloads"
+    RETURNING *
+  `;
+  if (!rows || rows.length === 0) return null;
+  const record = mapDbToRecord(rows[0]);
+  return { record, shouldDelete: record.downloadCount >= record.maxDownloads };
+}
+
+/** Give back a download that failed because of a server-side error (not a client abort). */
+export async function releaseDownload(token: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "files"
+    SET "downloadCount" = GREATEST("downloadCount" - 1, 0)
+    WHERE "token" = ${token} AND NOT "isDeleted"
+  `;
 }
 
 export async function markDeleted(token: string): Promise<void> {
   try {
-    await prisma.file.update({ where: { token }, data: { isDeleted: true } });
+    await prisma.file.update({ where: { token }, data: { isDeleted: true, deletedAt: new Date() } });
   } catch (err: any) {
-    if (err && err.code === 'P2025') return;
+    if (err?.code === 'P2025') return;
     throw err;
   }
 }

@@ -8,19 +8,25 @@ datasource db {
 }
 
 model File {
-  id            String   @id @default(uuid())
-  token         String   @unique
-  originalName  String
-  fileSize      BigInt
-  mimeType      String
-  storagePath   String
-  createdAt     DateTime @default(now())
-  expiresAt     DateTime
-  maxDownloads  Int      @default(1)
-  downloadCount Int      @default(0)
-  isDeleted     Boolean  @default(false)
+  id             String    @id @default(uuid())
+  token          String    @unique
+  originalName   String
+  fileSize       BigInt
+  mimeType       String
+  storagePath    String
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+  maxDownloads   Int       @default(1)
+  downloadCount  Int       @default(0)
+  isDeleted      Boolean   @default(false)
+  // Set when the blob is removed; drives the purge window in the cleanup job.
+  deletedAt      DateTime?
+  // Set every time a download starts; lets cleanup avoid deleting a file mid-stream.
+  lastDownloadAt DateTime?
+  // scrypt hash, null when the file is not password protected.
+  passwordHash   String?
 
-  @@index([token])
   @@index([expiresAt])
+  @@index([isDeleted, deletedAt])
   @@map("files")
 }
