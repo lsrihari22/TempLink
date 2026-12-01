@@ -30,6 +30,7 @@ export type ShareRecord = {
   deletedAt: Date | null;
   passwordHash: string | null;
   deleteKeyHash: string | null;
+  senderName: string | null;
   files: ShareFileRecord[];
 };
 
@@ -53,6 +54,7 @@ export type ShareInfoDTO = {
   expiresAt: Date;
   maxDownloads: number;
   passwordProtected: boolean;
+  senderName: string | null;
   status: FileStatus;
 };
 
@@ -102,6 +104,7 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
     deletedAt: row.deletedAt,
     passwordHash: row.passwordHash,
     deleteKeyHash: row.deleteKeyHash,
+    senderName: row.senderName,
     files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
   };
 }
@@ -123,6 +126,7 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
     expiresAt: s.expiresAt,
     maxDownloads: s.maxDownloads,
     passwordProtected: s.passwordHash !== null,
+    senderName: s.senderName,
     status: statusOf(s),
   };
 }
@@ -136,6 +140,7 @@ export async function create(input: {
   maxDownloads?: number;
   passwordHash?: string | null;
   deleteKeyHash?: string | null;
+  senderName?: string | null;
 }): Promise<ShareRecord> {
   const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
@@ -147,6 +152,7 @@ export async function create(input: {
         maxDownloads: input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS,
         passwordHash: input.passwordHash ?? null,
         deleteKeyHash: input.deleteKeyHash ?? null,
+        senderName: input.senderName ?? null,
         files: {
           create: input.files.map((f, position) => ({
             position,

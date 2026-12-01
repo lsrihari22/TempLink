@@ -25,6 +25,8 @@ model Share {
   passwordHash   String?
   // SHA-256 of the uploader's secret delete key; null for shares uploaded before that feature.
   deleteKeyHash  String?
+  /// Optional name the uploader typed ("Sri"), shown on the download page. Max 60 characters.
+  senderName     String?
   files          ShareFile[]
 
   @@index([expiresAt])

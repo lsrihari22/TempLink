@@ -33,7 +33,8 @@ export type PublicConfig = {
   passwordMaxLength: number;
 };
 
-// POST /api/upload  multipart: files (repeatable), maxDownloads?, password?, expiresAt? (ISO) OR expiresInHours?
+// POST /api/upload  multipart: files (repeatable), maxDownloads?, password?, expiresAt? (ISO) OR expiresInHours?,
+//                  senderName? (max 60 chars, shown to recipients)
 export type UploadLinks = {
   relative: { info: string; download: string };
   absolute?: { info: string; download: string } | undefined;
@@ -50,6 +51,8 @@ export type UploadData = {
   /** Applies to each file separately. */
   maxDownloads: number;
   passwordProtected: boolean;
+  /** Who shared it, as typed by the uploader (null = anonymous). Older saved entries may lack it. */
+  senderName?: string | null;
   /** Secret that lets the uploader delete the share early. Shown once, never stored in plain text. */
   deleteKey: string;
 };
@@ -66,6 +69,8 @@ export type FileInfoData = {
   expiresAt: string | Date;
   maxDownloads: number;
   passwordProtected: boolean;
+  /** Who shared it (also shown while a password-protected share is locked). */
+  senderName: string | null;
   status: FileStatus;
 };
 

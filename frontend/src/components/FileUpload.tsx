@@ -12,6 +12,7 @@ import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../utils/format'
 import { renamePasted } from '../utils/share'
 import { MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
+import { SENDER_NAME_MAX, loadSenderName, saveSenderName } from '../utils/senderName'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
 import PasswordInput from './PasswordInput'
@@ -59,6 +60,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
   const [password, setPassword] = useState('')
+  // Who is sharing: remembered in this browser so it doesn't have to be typed every time.
+  const [senderName, setSenderName] = useState(loadSenderName)
   const [state, setState] = useState<UploadState>({ status: 'idle' })
   const [progress, setProgress] = useState<number | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
@@ -234,6 +237,9 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       fd.append('password', password)
     }
 
+    const name = senderName.trim()
+    if (name) fd.append('senderName', name)
+
     return fd
   }
 
@@ -261,6 +267,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       setExpiry(null)
       setCustomExpiresAt('')
       setPassword('')
+      saveSenderName(senderName.trim()) // keep the name (not the password!) for next time
       setFiles([])
       setNames(new Map())
       setNotice(null)
@@ -338,6 +345,26 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             {notice}
           </p>
         )}
+
+        <div className="space-y-1.5">
+          <label className={labelClasses} htmlFor="senderName">
+            Your name (optional)
+          </label>
+          <input
+            id="senderName"
+            type="text"
+            autoComplete="name"
+            maxLength={SENDER_NAME_MAX}
+            placeholder="e.g. Sri"
+            className={inputClasses}
+            value={senderName}
+            onChange={(e) => setSenderName(e.target.value)}
+          />
+          <p className={hintClasses}>
+            Shown on the download page – “{senderName.trim() || 'Someone'} shared {files.length > 1 ? 'files' : 'a file'} with you” –
+            so recipients know who sent it. Anyone with the link can see it.
+          </p>
+        </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="space-y-1.5">

@@ -154,10 +154,13 @@ export default function FileDownload() {
         <div className="flex items-start gap-4">
           <FilePreview locked size="lg" />
           <div>
-            <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Protected {count === 1 ? 'file' : `· ${count} files`}</p>
+            <p className="text-sm font-medium text-brand-600 dark:text-brand-400">
+              {info.data.senderName ? `${info.data.senderName} sent you ` : ''}
+              {info.data.senderName ? (count === 1 ? 'a protected file' : `${count} protected files`) : `Protected ${count === 1 ? 'file' : `· ${count} files`}`}
+            </p>
             <h1 className="text-2xl font-semibold tracking-tight text-fg">Password required</h1>
             <p className="mt-1 text-sm text-fg-muted">
-              Enter the password the sender gave you. Expires in {timeLeft}.
+              Enter the password {info.data.senderName ?? 'the sender'} gave you. Expires in {timeLeft}.
             </p>
           </div>
         </div>
@@ -210,7 +213,7 @@ export default function FileDownload() {
         )}
         <div className="min-w-0">
           <p className="text-sm font-medium text-brand-600 dark:text-brand-400">
-            Someone shared {multiple ? `${files.length} files` : 'a file'} with you
+            {details.senderName ?? 'Someone'} shared {multiple ? `${files.length} files` : 'a file'} with you
           </p>
           <h1 className="truncate text-2xl font-semibold tracking-tight text-fg" title={title}>
             {title}
@@ -227,9 +230,18 @@ export default function FileDownload() {
       <div className="space-y-2">
         {anyLeft ? (
           // One file: how many downloads are left sits right next to the button that uses one up.
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-            {!multiple && <DownloadsLeft left={files[0].remainingDownloads} max={details.maxDownloads} size="md" />}
-            <a className={buttonClasses('primary', 'lg', 'flex-1')} href={downloadUrl(token, ticket)} onClick={refreshSoon}>
+          // Side by side when both fit; when the meter is long (e.g. 10 dots) they wrap into two full-width rows.
+          <div className="flex flex-wrap items-stretch gap-3">
+            {!multiple && (
+              <div className="flex grow basis-auto">
+                <DownloadsLeft left={files[0].remainingDownloads} max={details.maxDownloads} size="md" />
+              </div>
+            )}
+            <a
+              className={buttonClasses('primary', 'lg', 'grow basis-52 whitespace-nowrap')}
+              href={downloadUrl(token, ticket)}
+              onClick={refreshSoon}
+            >
               <Download className="h-5 w-5" aria-hidden="true" />
               {multiple ? 'Download all (.zip)' : 'Download file'}
             </a>

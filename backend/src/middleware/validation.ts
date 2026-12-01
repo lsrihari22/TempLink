@@ -7,7 +7,21 @@ export type ValidatedUpload = {
   expiresAt?: Date;
   maxDownloads?: number;
   password?: string;
+  senderName?: string;
 };
+
+export const MAX_SENDER_NAME_LENGTH = 60;
+
+/** Free text typed by a person: one-line, no control characters, trimmed. */
+export function cleanText(value: string): string {
+  return (
+    value
+      .replace(/\s+/g, ' ')
+      // eslint-disable-next-line no-control-regex -- removing control characters is the point
+      .replace(/[\u0000-\u001f\u007f]+/g, '')
+      .trim()
+  );
+}
 
 function badRequest(res: Response, message: string) {
   return res.status(400).json({ error: { code: 'BAD_REQUEST', message } });
@@ -72,6 +86,16 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
       return { ok: false, message: `password must be at most ${env.PASSWORD_MAX_LENGTH} characters` };
     }
     out.password = pw;
+  }
+
+  // Optional "who is sharing this", shown to recipients. Blank = anonymous ("Someone shared…").
+  const senderRaw = body.senderName;
+  if (typeof senderRaw === 'string') {
+    const name = cleanText(senderRaw);
+    if (name.length > MAX_SENDER_NAME_LENGTH) {
+      return { ok: false, message: `senderName must be at most ${MAX_SENDER_NAME_LENGTH} characters` };
+    }
+    if (name) out.senderName = name;
   }
 
   return { ok: true, value: out };

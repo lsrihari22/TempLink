@@ -511,6 +511,23 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     await eventually(() => storedFiles().length === 0); // the temp files are removed asynchronously
   });
 
+  it('the sender name is stored and shown to recipients (also before unlocking)', async () => {
+    const up = await upload({ senderName: '  Sri  Hari ', password: 'secret123' });
+    assert.equal(up.status, 200);
+    assert.equal(up.body.data.senderName, 'Sri Hari');
+
+    const locked = await info(up.body.data.token);
+    assert.deepEqual(locked.body.data.files, []); // file details hidden…
+    assert.equal(locked.body.data.senderName, 'Sri Hari'); // …but you can see who sent it
+
+    const anonymous = await upload();
+    assert.equal(anonymous.body.data.senderName, null);
+    assert.equal((await info(anonymous.body.data.token)).body.data.senderName, null);
+
+    const tooLong = await upload({ senderName: 'x'.repeat(61) });
+    assert.equal(tooLong.status, 400);
+  });
+
   it('expiresInHours sets the expiry relative to the server clock', async () => {
     const before = Date.now();
     const up = await upload({ expiresInHours: '6' });

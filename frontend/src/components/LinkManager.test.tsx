@@ -159,6 +159,11 @@ describe('LinkManager', () => {
     expect(screen.queryByTestId('qr')).not.toBeInTheDocument()
   })
 
+  it('shows the sender name the recipients will see', () => {
+    renderManager(makeUpload({ senderName: 'Sri' }))
+    expect(screen.getByText('From Sri')).toBeInTheDocument()
+  })
+
   it('hides the direct download link for password-protected files', () => {
     renderManager(makeUpload({ passwordProtected: true }))
     expect(screen.queryByText('Direct download')).not.toBeInTheDocument()
