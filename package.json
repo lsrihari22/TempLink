@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "concurrently -n FE,BE -c blue,green \"pnpm --filter frontend dev\" \"pnpm --filter backend dev\"",
+    "dev:lan": "concurrently -n FE,BE -c blue,green \"pnpm --filter frontend dev:lan\" \"pnpm --filter backend dev\"",
     "dev:fe": "pnpm --filter frontend dev",
     "dev:be": "pnpm --filter backend dev",
     "build": "pnpm -r build",

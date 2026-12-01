@@ -6,6 +6,7 @@ import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import { downloadUrl } from '../services/api'
 import { errorMessage } from '../utils/errors'
 import { useToast } from '../hooks/useToast'
+import { copyText } from '../utils/clipboard'
 import { useDeleteShare } from '../hooks/useDeleteShare'
 import ShareButtons from './ShareButtons'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
@@ -224,16 +225,14 @@ function CopyButton({ value, what }: { value: string; what: string }) {
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      toast({ title: 'Link copied', description: 'Paste it anywhere to share.' })
-      window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => setCopied(false), 2000)
-    } catch (error) {
-      console.error('Copy failed', error)
-      toast({ title: 'Could not copy the link', tone: 'error' })
+    if (!(await copyText(value))) {
+      toast({ title: 'Could not copy the link', description: 'Select it and copy it by hand.', tone: 'error' })
+      return
     }
+    setCopied(true)
+    toast({ title: 'Link copied', description: 'Paste it anywhere to share.' })
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setCopied(false), 2000)
   }
 
   return (
