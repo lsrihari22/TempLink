@@ -31,6 +31,11 @@ export type StorageAdapter = {
   sweepTmp: (maxAgeMs: number) => Promise<number>;
 };
 
+/** True for "file does not exist" errors from Node's fs module. */
+function isNotFound(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
+
 function safeJoin(baseDir: string, key: string): string {
   const absBase = path.resolve(baseDir);
   const absTarget = path.resolve(absBase, key);
@@ -78,16 +83,16 @@ function makeLocalAdapter(baseDir: string): StorageAdapter {
       try {
         const st = await fsp.stat(safeJoin(absBase, storageKey));
         return { exists: true, size: st.size };
-      } catch (err: any) {
-        if (err?.code === 'ENOENT') return { exists: false };
+      } catch (err) {
+        if (isNotFound(err)) return { exists: false };
         throw err;
       }
     },
     async delete(storageKey) {
       try {
         await fsp.unlink(safeJoin(absBase, storageKey));
-      } catch (err: any) {
-        if (err?.code === 'ENOENT') return;
+      } catch (err) {
+        if (isNotFound(err)) return;
         throw err;
       }
     },
@@ -102,8 +107,8 @@ function makeLocalAdapter(baseDir: string): StorageAdapter {
             await fsp.unlink(abs);
             removed += 1;
           }
-        } catch (err: any) {
-          if (err?.code !== 'ENOENT') console.error('tmp sweep error:', abs, err);
+        } catch (err) {
+          if (!isNotFound(err)) console.error('tmp sweep error:', abs, err);
         }
       }
       return removed;

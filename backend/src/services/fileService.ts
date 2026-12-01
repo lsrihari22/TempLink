@@ -1,6 +1,11 @@
 import { env } from '../env.js';
 import { prisma } from '../database/client.js';
-import type { File as FileModel } from '@prisma/client';
+import { Prisma, type File as FileModel } from '@prisma/client';
+
+/** True when `err` is a Prisma "known request" error with this code (P2002 unique clash, P2025 not found…). */
+function isPrismaError(err: unknown, code: string): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
+}
 
 export type FileRecord = {
   token: string;
@@ -96,8 +101,8 @@ export async function create(input: {
       },
     });
     return mapDbToRecord(row);
-  } catch (err: any) {
-    if (err?.code === 'P2002') throw new Error('TOKEN_CONFLICT');
+  } catch (err) {
+    if (isPrismaError(err, 'P2002')) throw new Error('TOKEN_CONFLICT');
     throw err;
   }
 }
@@ -139,8 +144,8 @@ export async function releaseDownload(token: string): Promise<void> {
 export async function markDeleted(token: string): Promise<void> {
   try {
     await prisma.file.update({ where: { token }, data: { isDeleted: true, deletedAt: new Date() } });
-  } catch (err: any) {
-    if (err?.code === 'P2025') return;
+  } catch (err) {
+    if (isPrismaError(err, 'P2025')) return;
     throw err;
   }
 }

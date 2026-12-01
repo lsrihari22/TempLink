@@ -19,5 +19,10 @@
 ## Removed
 - Stray file `-`, empty stubs, `backend/src/database/schema.prisma` (invalid duplicate), Vite template CSS, redundant `token` index.
 
+## Cleanup (follow-up)
+- Removed unused dependencies: `zustand`, `@tanstack/react-query` (frontend), `body-parser` (backend).
+- Replaced the Vite template icons with a TempLink favicon (`frontend/public/favicon.svg`).
+- Backend now has ESLint (`pnpm lint` covers both packages) and CI runs lint; all `any` types in the backend replaced with typed helpers (`isPrismaError`, `isNotFound`, typed error handler).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`.

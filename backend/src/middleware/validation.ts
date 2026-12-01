@@ -15,12 +15,12 @@ function badRequest(res: Response, message: string) {
 
 /** Multer has already written the file to disk by the time options are validated; remove it on failure. */
 export function discardUploadedFile(req: Request) {
-  const p = (req as any).file?.path as string | undefined;
+  const p = req.file?.path; // `req.file` is typed by @types/multer
   if (p) fs.promises.unlink(p).catch(() => {});
 }
 
 export function validateTokenParam(req: Request, res: Response, next: NextFunction) {
-  const token = String((req.params as any)?.token || '');
+  const token = String(req.params?.token || '');
   if (!TOKEN_REGEX.test(token)) {
     return badRequest(res, 'Invalid token');
   }

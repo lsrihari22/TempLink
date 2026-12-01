@@ -36,7 +36,7 @@ export const downloadLimiter = rateLimit({
 export const unlockLimiter = rateLimit({
   ...common,
   limit: 10,
-  keyGenerator: (req: Request) => `${req.ip}:${String((req.params as any)?.token ?? '')}`,
+  keyGenerator: (req: Request) => `${req.ip}:${String(req.params?.token ?? '')}`,
   validate: { keyGeneratorIpFallback: false },
   handler: makeHandler('RATE_LIMITED', 'Too many password attempts, please try again later.'),
 });

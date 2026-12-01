@@ -65,8 +65,11 @@ app.use((_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
 });
 
+// Shape of the errors we inspect (multer errors, body-parser errors, anything else).
+type HandlerError = { name?: string; code?: string; message?: string; type?: string } | null | undefined;
+
 // Global error handler
-app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+app.use((err: HandlerError, _req: Request, res: Response, next: NextFunction) => {
   if (res.headersSent) return next(err);
 
   if (err?.name === 'MulterError') {
