@@ -45,6 +45,19 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
     out.expiresAt = parsed;
   }
 
+  // Relative expiry ("in 24 hours"), computed with the *server's* clock. The UI's presets use this, so a
+  // client whose clock runs ahead can't overshoot the maximum the way an absolute date could.
+  const inHoursRaw = body.expiresInHours;
+  if (inHoursRaw !== undefined && inHoursRaw !== '') {
+    if (out.expiresAt) return { ok: false, message: 'Send either expiresAt or expiresInHours, not both' };
+    const h = Number(String(inHoursRaw).trim());
+    if (!Number.isInteger(h) || h < 1) return { ok: false, message: 'expiresInHours must be a whole number of at least 1' };
+    if (h > env.MAX_EXPIRY_HOURS) {
+      return { ok: false, message: `expiresInHours cannot exceed ${env.MAX_EXPIRY_HOURS}` };
+    }
+    out.expiresAt = new Date(now + h * 3_600_000);
+  }
+
   const maxRaw = body.maxDownloads;
   if (maxRaw !== undefined && maxRaw !== '') {
     const n = typeof maxRaw === 'number' ? Math.trunc(maxRaw) : Number(String(maxRaw).trim());

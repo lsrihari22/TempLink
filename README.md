@@ -32,7 +32,7 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
 
 ## How it works
 
-- **Upload** (`POST /api/upload`, multipart: `file`, `expiresAt?`, `maxDownloads?`, `password?`) streams to
+- **Upload** (`POST /api/upload`, multipart: `file`, `expiresAt?` or `expiresInHours?`, `maxDownloads?`, `password?`) streams to
   `<storage>/_tmp`, is validated, then atomically moved to `<storage>/YYYY/MM/DD/<token>.<ext>`.
   Invalid options delete the uploaded file again.
 - **Limits** are enforced server-side and published at `GET /api/config`; the UI reads them from there.

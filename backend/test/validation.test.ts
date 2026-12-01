@@ -19,6 +19,16 @@ test('expiresAt: must be valid, future, and within the max TTL', () => {
   assert.equal(ok.ok, true);
 });
 
+test('expiresInHours: relative expiry computed from the server clock', () => {
+  const ok = parseUploadOptions({ expiresInHours: '168' }, NOW);
+  assert.ok(ok.ok);
+  assert.equal(ok.value.expiresAt?.getTime(), NOW + 168 * 3_600_000); // exactly the max is allowed
+  for (const bad of ['0', '-3', '1.5', 'abc', '169']) {
+    assert.equal(parseUploadOptions({ expiresInHours: bad }, NOW).ok, false, `expected ${bad} to be rejected`);
+  }
+  assert.equal(parseUploadOptions({ expiresInHours: '1', expiresAt: hours(2) }, NOW).ok, false); // not both
+});
+
 test('maxDownloads: integer between 1 and the cap', () => {
   assert.equal(parseUploadOptions({ maxDownloads: '0' }, NOW).ok, false);
   assert.equal(parseUploadOptions({ maxDownloads: '11' }, NOW).ok, false);
