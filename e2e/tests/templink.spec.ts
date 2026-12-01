@@ -4,17 +4,25 @@ import { expect, test, type Page } from '@playwright/test'
 // A share link looks like http://localhost:5174/<20 hex chars>
 const SHARE_LINK = /^http:\/\/localhost:5174\/[a-f0-9]{20}$/
 
-type UploadOptions = { name?: string; content?: string; maxDownloads?: string; password?: string }
+type UploadOptions = {
+  name?: string
+  content?: string | Buffer
+  mimeType?: string
+  maxDownloads?: string
+  password?: string
+}
 
 /** Uploads a file through the UI and returns the share link shown afterwards. */
 async function uploadFile(page: Page, opts: UploadOptions = {}): Promise<string> {
   const name = opts.name ?? 'hello.txt'
   await page.goto('/')
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(opts.content ?? 'hello from e2e') })
-  await expect(page.getByText(`Selected: ${name}`)).toBeVisible()
-  if (opts.maxDownloads) await page.getByLabel('Max downloads (optional)').fill(opts.maxDownloads)
+  await page.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: opts.mimeType ?? 'text/plain',
+    buffer: Buffer.isBuffer(opts.content) ? opts.content : Buffer.from(opts.content ?? 'hello from e2e'),
+  })
+  await expect(page.getByText(name, { exact: true })).toBeVisible() // the picked-file chip
+  if (opts.maxDownloads) await page.getByLabel('Max downloads').fill(opts.maxDownloads)
   if (opts.password) await page.getByLabel('Password (optional)').fill(opts.password)
   await page.getByRole('button', { name: 'Upload file' }).click()
 
@@ -36,12 +44,11 @@ async function downloadFile(page: Page) {
 
 test('upload, share and download; the link dies after its last download', async ({ page }) => {
   const shareUrl = await uploadFile(page, { content: 'hello from e2e', maxDownloads: '1' })
-  await expect(page.getByText(/left\)/)).toBeVisible() // live countdown on the share panel
+  await expect(page.getByText(/ left$/)).toBeVisible() // live countdown badge on the share panel
 
   await page.goto(shareUrl)
-  await expect(page.getByRole('heading', { name: 'Download file' })).toBeVisible()
-  await expect(page.getByText('hello.txt')).toBeVisible()
-  await expect(page.getByText(/Remaining downloads:\s*1 of 1/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeVisible()
+  await expect(page.getByText('1 of 1', { exact: true })).toBeVisible() // "Downloads left" tile
 
   expect(await downloadFile(page)).toEqual({ name: 'hello.txt', text: 'hello from e2e' })
 
@@ -80,6 +87,36 @@ test('the uploader can delete the file early', async ({ page }) => {
   await expect(page.getByText('This file has been deleted.')).toBeVisible()
 })
 
+test('the form starts with the server defaults', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByLabel('Max downloads')).toHaveValue('1')
+  await expect(page.getByRole('radio', { name: '1 day' })).toHaveAttribute('aria-checked', 'true')
+})
+
+test('picked images get a real thumbnail, kept after upload', async ({ page }) => {
+  await page.goto('/')
+  const png = await page.locator('header').screenshot() // a genuine PNG to upload
+  await uploadFile(page, { name: 'photo.png', mimeType: 'image/png', content: png })
+
+  const preview = page.getByAltText('Preview of photo.png') // now in the share panel
+  await expect(preview).toBeVisible()
+  expect(await preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0) // really decoded
+})
+
+test('the share panel and the QR code scroll into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 }) // short window, so scrolling is needed
+  await uploadFile(page)
+  await expect(page.getByRole('region', { name: 'Share your file' })).toBeInViewport({ ratio: 0.5 })
+
+  // Put the button at the very bottom edge of the window, so the QR panel opens below the fold:
+  // only the app's own auto-scroll can bring it into view.
+  const showQr = page.getByRole('button', { name: 'Show QR' })
+  await showQr.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await showQr.click()
+  await expect(page.getByAltText('QR code for the share link')).toBeVisible()
+  await expect(page.locator('#qr-panel')).toBeInViewport({ ratio: 0.9 })
+})
+
 test('share links survive a page refresh', async ({ page }) => {
   const shareUrl = await uploadFile(page)
   await page.reload()
@@ -89,6 +126,6 @@ test('share links survive a page refresh', async ({ page }) => {
 test('non-English file names survive the round trip', async ({ page }) => {
   const shareUrl = await uploadFile(page, { name: 'résumé.txt', content: 'bonjour' })
   await page.goto(shareUrl)
-  await expect(page.getByText('résumé.txt')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'résumé.txt' })).toBeVisible()
   expect(await downloadFile(page)).toEqual({ name: 'résumé.txt', text: 'bonjour' })
 })

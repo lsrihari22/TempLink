@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Routes, Route, Link, useLocation } from 'react-router-dom'
+import { CircleCheck, ShieldCheck } from 'lucide-react'
 import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
+import Logo from './components/Logo'
+import Card from './components/ui/Card'
+import { buttonClasses } from './components/ui/styles'
 import type { UploadData } from '@templink/shared/types'
 
 const STORAGE_KEY = 'templink:lastUpload'
@@ -25,6 +29,10 @@ function loadLastUpload(): UploadData | null {
 
 const App = () => {
   const [lastUpload, setLastUpload] = useState<UploadData | null>(loadLastUpload)
+  // The File object itself can't go into localStorage; it only lives until a refresh (for the preview).
+  const [lastFile, setLastFile] = useState<File | null>(null)
+  // Token of an upload made in this visit: its share panel scrolls into view once.
+  const [freshToken, setFreshToken] = useState<string | null>(null)
   const [deletedName, setDeletedName] = useState<string | null>(null)
   const location = useLocation()
   const prevPath = useRef(location.pathname)
@@ -33,6 +41,7 @@ const App = () => {
   useEffect(() => {
     if (location.pathname === '/' && prevPath.current !== '/') {
       setLastUpload(null)
+      setLastFile(null)
       setDeletedName(null)
     }
     prevPath.current = location.pathname
@@ -49,44 +58,73 @@ const App = () => {
   }, [lastUpload])
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
-      <header className="mb-6">
-        <Link to="/" className="text-2xl font-bold text-gray-900">
-          TempLink
+    <div className="flex min-h-screen flex-col">
+      <header className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 pb-6 pt-8 sm:px-6">
+        <Link to="/" aria-label="TempLink home" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600">
+          <Logo />
         </Link>
-        <p className="text-sm text-gray-500">Share a file with a link that expires.</p>
+        <span className="hidden items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs font-medium text-slate-600 shadow-sm ring-1 ring-slate-200 sm:inline-flex">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+          Links expire automatically
+        </span>
       </header>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <div className="space-y-6">
-              <FileUpload
-                onSuccess={(data) => {
-                  setDeletedName(null)
-                  setLastUpload(data)
-                }}
-              />
-              {deletedName && (
-                <p className="rounded border border-green-200 bg-green-50 p-3 text-sm text-green-700" role="status">
-                  “{deletedName}” was deleted. Its link no longer works.
-                </p>
-              )}
-              {/* key: a new upload gets a fresh LinkManager (resets the delete confirmation state). */}
-              <LinkManager
-                key={lastUpload?.token ?? 'none'}
-                upload={lastUpload}
-                onDeleted={(name) => {
-                  setLastUpload(null)
-                  setDeletedName(name)
-                }}
-              />
-            </div>
-          }
-        />
-        <Route path="/:token" element={<FileDownload />} />
-        <Route path="*" element={<div>Not found</div>} />
-      </Routes>
+
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-12 sm:px-6">
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <div className="space-y-6">
+                <FileUpload
+                  onSuccess={(data, file) => {
+                    setDeletedName(null)
+                    setLastUpload(data)
+                    setLastFile(file)
+                    setFreshToken(data.token)
+                  }}
+                />
+                {deletedName && (
+                  <p
+                    className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200"
+                    role="status"
+                  >
+                    <CircleCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    “{deletedName}” was deleted. Its link no longer works.
+                  </p>
+                )}
+                {/* key: a new upload gets a fresh LinkManager (resets QR/delete state, scrolls once). */}
+                <LinkManager
+                  key={lastUpload?.token ?? 'none'}
+                  upload={lastUpload}
+                  file={lastFile}
+                  scrollIntoViewOnMount={lastUpload !== null && lastUpload.token === freshToken}
+                  onDeleted={(name) => {
+                    setLastUpload(null)
+                    setLastFile(null)
+                    setDeletedName(name)
+                  }}
+                />
+              </div>
+            }
+          />
+          <Route path="/:token" element={<FileDownload />} />
+          <Route
+            path="*"
+            element={
+              <Card className="mx-auto max-w-xl text-center">
+                <h1 className="text-lg font-semibold text-slate-900">Page not found</h1>
+                <Link to="/" className={buttonClasses('primary', 'md', 'mt-4')}>
+                  Go to TempLink
+                </Link>
+              </Card>
+            }
+          />
+        </Routes>
+      </main>
+
+      <footer className="pb-8 text-center text-xs text-slate-400">
+        TempLink · files are deleted when their link expires
+      </footer>
     </div>
   )
 }

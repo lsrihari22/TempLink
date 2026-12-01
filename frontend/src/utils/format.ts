@@ -10,7 +10,8 @@ export function formatBytes(bytes: number | null | undefined): string {
 export function formatDate(value: string | Date): string {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return 'Unknown'
-  return date.toLocaleString()
+  // e.g. "Dec 2, 2026, 3:39 PM" (in the viewer's own locale and time zone; no seconds)
+  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** "2 days", "5 hours", "1 hour" */
