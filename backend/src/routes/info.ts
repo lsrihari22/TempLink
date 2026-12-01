@@ -8,7 +8,8 @@ import { verifyTicket } from '../utils/ticket.js';
 const router = express.Router();
 
 // GET /api/file/:token/info[?ticket]
-// Password-protected shares only reveal status and counts until unlocked (names and sizes can be sensitive).
+// Password-protected shares only reveal status, counts and the sender's name until unlocked (file names
+// and sizes can be sensitive; the sender's name helps the recipient know whom to ask for the password).
 router.get('/file/:token/info', validateTokenParam, async (req: Request, res: Response) => {
   const record = await get(String(req.params.token));
   if (!record) return sendError(res, 404, 'NOT_FOUND', 'File not found');

@@ -11,6 +11,17 @@ test('empty body is valid (defaults apply server-side)', () => {
   assert.deepEqual(parseUploadOptions({}, NOW), { ok: true, value: {} });
 });
 
+test('senderName: optional, cleaned, at most 60 characters', () => {
+  const ok = parseUploadOptions({ senderName: '  Sri \t Hari\u0007  ' }, NOW);
+  assert.ok(ok.ok);
+  assert.equal(ok.value.senderName, 'Sri Hari'); // spaces collapsed, control characters removed
+  const blank = parseUploadOptions({ senderName: '   ' }, NOW);
+  assert.ok(blank.ok);
+  assert.equal(blank.value.senderName, undefined); // blank = anonymous
+  assert.equal(parseUploadOptions({ senderName: 'x'.repeat(61) }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ senderName: 'x'.repeat(60) }, NOW).ok, true);
+});
+
 test('expiresAt: must be valid, future, and within the max TTL', () => {
   assert.equal(parseUploadOptions({ expiresAt: 'nope' }, NOW).ok, false);
   assert.equal(parseUploadOptions({ expiresAt: hours(-1) }, NOW).ok, false);

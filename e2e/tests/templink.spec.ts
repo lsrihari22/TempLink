@@ -11,6 +11,7 @@ type UploadOptions = {
   mimeType?: string
   maxDownloads?: string
   password?: string
+  senderName?: string
 }
 
 type FileSpec = { name: string; content: string | Buffer; mimeType?: string }
@@ -34,6 +35,7 @@ async function uploadFile(page: Page, opts: UploadOptions = {}, extraFiles: File
   for (const f of all) await expect(page.getByText(f.name, { exact: true })).toBeVisible() // picked-file rows
   if (opts.maxDownloads) await page.getByLabel(/^Max downloads/).fill(opts.maxDownloads)
   if (opts.password) await page.getByLabel('Password (optional)').fill(opts.password)
+  if (opts.senderName) await page.getByLabel('Your name (optional)').fill(opts.senderName)
   await page.getByRole('button', { name: /^Upload (file|\d+ files)$/ }).click()
 
   await expect(page.getByText('Upload complete! Share the link below.')).toBeVisible()
@@ -143,6 +145,24 @@ test('the uploader can delete the file early', async ({ page }) => {
 
   await page.goto(shareUrl)
   await expect(page.getByText('This file has been deleted.')).toBeVisible()
+})
+
+test('recipients see who shared the file; a long downloads meter gets its own row', async ({ page }) => {
+  const shareUrl = await uploadFile(page, { name: 'photo.jpg', maxDownloads: '10', senderName: 'Sri' })
+
+  await page.goto(shareUrl)
+  await expect(page.getByText('Sri shared a file with you')).toBeVisible()
+
+  // 10 dots don't fit beside the button: meter above, button below, button text on ONE line.
+  const meter = page.getByText('10 of 10 downloads left')
+  const button = page.getByRole('link', { name: 'Download file' })
+  const [m, b] = [await meter.boundingBox(), await button.boundingBox()]
+  expect(m!.y + m!.height).toBeLessThanOrEqual(b!.y) // meter row is above the button row
+  expect(b!.height).toBeLessThan(60) // a wrapped two-line label would be ~80px tall
+
+  // The name is remembered for the next upload.
+  await page.goto('/')
+  await expect(page.getByLabel('Your name (optional)')).toHaveValue('Sri')
 })
 
 test('files can be renamed before uploading; recipients get the new name', async ({ page }) => {

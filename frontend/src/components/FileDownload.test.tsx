@@ -29,6 +29,7 @@ function info(overrides: Partial<FileInfoData> = {}): FileInfoData {
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     maxDownloads: 2,
     passwordProtected: false,
+    senderName: null,
     status: 'active',
     ...overrides,
   }
@@ -95,6 +96,26 @@ describe('FileDownload', () => {
     const meter = (await screen.findByText('1 of 2 downloads left')).parentElement as HTMLElement
     expect(meter.className).toMatch(/amber/)
     expect(meter).toHaveAttribute('title', 'This is the last download')
+  })
+
+  it('says who shared the files, or "Someone" when the sender stayed anonymous', async () => {
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ senderName: 'Sri' }) })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByText('Sri shared a file with you')).toBeInTheDocument()
+  })
+
+  it('anonymous shares say "Someone"', async () => {
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info() })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByText('Someone shared a file with you')).toBeInTheDocument()
+  })
+
+  it('shows the sender on a locked share, so you know whom to ask for the password', async () => {
+    const locked = info({ passwordProtected: true, files: [], fileCount: 2, totalSize: null, senderName: 'Sri' })
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: locked })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByText(/Sri sent you\s*2 protected files/)).toBeInTheDocument()
+    expect(screen.getByText(/Enter the password Sri gave you/)).toBeInTheDocument()
   })
 
   it('explains expired links', async () => {

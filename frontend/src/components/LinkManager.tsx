@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert, UserRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import { downloadUrl } from '../services/api'
@@ -100,6 +100,7 @@ export default function LinkManager({
               {multiple ? ' per file' : ''}
             </Badge>
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
+            {upload.senderName && <Badge icon={UserRound}>From {upload.senderName}</Badge>}
             {downloads !== null && (
               <Badge icon={Check} tone={downloads > 0 ? 'success' : 'neutral'}>
                 Downloaded {downloads} time{downloads === 1 ? '' : 's'}

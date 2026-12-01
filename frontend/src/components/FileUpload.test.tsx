@@ -124,6 +124,36 @@ describe('FileUpload', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('sends the sender name and remembers it for next time (but never the password)', async () => {
+    localStorage.removeItem('templink:senderName')
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('a.txt'))
+    await user.type(screen.getByLabelText('Your name (optional)'), '  Sri  ')
+    expect(screen.getByText(/“Sri shared a file with you”/)).toBeInTheDocument() // live preview of the wording
+    await user.type(screen.getByLabelText('Password (optional)'), 'secret123')
+    await submit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().get('senderName')).toBe('Sri')
+    expect(localStorage.getItem('templink:senderName')).toBe('Sri')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('secret123')
+    localStorage.removeItem('templink:senderName')
+  })
+
+  it('pre-fills the remembered name; an empty name is not sent', async () => {
+    localStorage.setItem('templink:senderName', 'Sri')
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    const box = screen.getByLabelText('Your name (optional)')
+    expect(box).toHaveValue('Sri')
+    await user.clear(box)
+    await pick(file('a.txt'))
+    await submit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().get('senderName')).toBeNull()
+    expect(localStorage.getItem('templink:senderName')).toBeNull() // cleared box = forget the name
+  })
+
   it('adds files in several steps, skips duplicates and stops at the file limit', async () => {
     const { pick, listed } = await setup()
     const a = file('a.txt')

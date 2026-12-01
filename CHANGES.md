@@ -87,5 +87,9 @@
 - `pnpm dev:lan` serves the app on the local network (Vite `--host`); normal `pnpm dev` stays local-only.
 - Copy buttons work on plain-http network addresses too (fallback when the Clipboard API is unavailable on non-secure pages).
 
+## Sender name + adaptive download row (follow-up)
+- Optional "Your name" on upload (max 60, cleaned server-side, remembered in the browser); download page says "Sri shared a file with you" (also on the locked password page). New column `senderName` (migration `add_sender_name`).
+- Downloads-left meter and Download button share a row when they fit and wrap into two full-width rows otherwise (e.g. 10 downloads); the button label never wraps.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`.

@@ -28,11 +28,11 @@ export default function DownloadsLeft({ left, max, size = 'sm' }: DownloadsLeftP
 
   return (
     <div
-      className={`inline-flex shrink-0 items-center gap-2 rounded-lg ring-1 ring-inset ${tone.box} ${md ? 'justify-center px-4 py-2.5' : 'px-2.5 py-1'}`}
+      className={`inline-flex shrink-0 items-center gap-2 rounded-lg ring-1 ring-inset ${tone.box} ${md ? 'w-full justify-center px-4 py-2.5' : 'px-2.5 py-1'}`}
       title={left === 1 ? 'This is the last download' : undefined}
     >
       {max <= 10 && left > 0 && (
-        <span className="flex gap-1" aria-hidden="true">
+        <span className={`flex ${max > 5 ? 'gap-0.5' : 'gap-1'}`} aria-hidden="true">
           {Array.from({ length: max }, (_, i) => (
             <span
               key={i}
