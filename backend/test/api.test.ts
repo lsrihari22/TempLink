@@ -309,6 +309,14 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal((await remove(token, deleteKey)).status, 200);
   });
 
+  it('expiresInHours sets the expiry relative to the server clock', async () => {
+    const before = Date.now();
+    const up = await upload({ expiresInHours: '6' });
+    assert.equal(up.status, 200);
+    const expires = new Date(up.body.data.expiresAt).getTime();
+    assert.ok(expires >= before + 6 * 3_600_000 && expires <= Date.now() + 6 * 3_600_000);
+  });
+
   it('upload without a file is rejected', async () => {
     const res = await request(app).post('/api/upload').field('maxDownloads', '1');
     assert.equal(res.status, 400);

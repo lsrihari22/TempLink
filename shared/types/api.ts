@@ -27,7 +27,7 @@ export type PublicConfig = {
   passwordMaxLength: number;
 };
 
-// POST /api/upload
+// POST /api/upload  multipart: file, maxDownloads?, password?, and expiresAt? (ISO date) OR expiresInHours?
 export type UploadLinks = {
   relative: { info: string; download: string };
   absolute?: { info: string; download: string } | undefined;
