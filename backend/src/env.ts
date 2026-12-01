@@ -89,6 +89,16 @@ export const env = {
   // Relative paths resolve against the backend package root. Default: <repo>/uploads
   STORAGE_LOCAL_DIR: path.resolve(BACKEND_ROOT, storageDirRaw || '../uploads'),
 
+  // Rate limits: max requests per client per 15-minute window
+  RATE_LIMIT_API: toInt(process.env.RATE_LIMIT_API, 100),
+  RATE_LIMIT_UPLOAD: toInt(process.env.RATE_LIMIT_UPLOAD, 10),
+  RATE_LIMIT_DOWNLOAD: toInt(process.env.RATE_LIMIT_DOWNLOAD, 60),
+  // Password attempts per client *per file*
+  RATE_LIMIT_UNLOCK: toInt(process.env.RATE_LIMIT_UNLOCK, 10),
+
+  // Log every SQL query (noisy). Default: on in development, off in production.
+  DB_LOG_QUERIES: toBool(process.env.DB_LOG_QUERIES, !IS_PROD),
+
   // Cleanup job
   CLEANUP_ENABLED: toBool(process.env.CLEANUP_ENABLED, true),
   CLEANUP_INTERVAL_MS: toInt(process.env.CLEANUP_INTERVAL_MS, 5 * 60 * 1000),

@@ -59,10 +59,19 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | `GET /api/file/:token/download[?ticket]`| 401 `PASSWORD_REQUIRED` when protected; streams the file             |
 
 Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.
+Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`.
 
 ## Scripts
 
 `pnpm dev | build | test | typecheck | lint | cleanup`. Backend extras: `migrate:dev`, `migrate:deploy`, `studio`.
+
+## Tests
+
+`pnpm test` runs unit tests and, when `TEST_DATABASE_URL` is set (shell or `backend/.env`), integration tests
+(`backend/test/api.test.ts`) that drive the real API with supertest against a real Postgres: upload/info/download,
+concurrent downloads vs. `maxDownloads`, expiry, password + ticket flow, unlock rate limit, cleanup of rejected uploads,
+non-ASCII filenames, and the cleanup job. The test database is **wiped before every test**, so its name must contain
+`test`. Create it once with `CREATE DATABASE templink_test;`. CI runs these against a throwaway Postgres service.
 
 ## Known limitations / roadmap
 
@@ -70,4 +79,4 @@ Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unl
 - Rate limiter and cleanup job are per-process: before running several instances use a Redis store and a DB lock
   (e.g. `FOR UPDATE SKIP LOCKED`) for cleanup.
 - No virus scanning; MIME type is client-supplied.
-- No end-to-end tests yet (unit tests cover password, ticket, validation, storage).
+- No browser end-to-end tests yet (API integration tests and unit tests exist; UI is untested).

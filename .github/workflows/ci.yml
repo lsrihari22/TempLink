@@ -7,6 +7,23 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Throwaway PostgreSQL for the integration tests (backend/test/api.test.ts).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: templink
+          POSTGRES_PASSWORD: templink
+          POSTGRES_DB: templink_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U templink -d templink_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://templink:templink@localhost:5432/templink_test?schema=public
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
