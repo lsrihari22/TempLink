@@ -22,6 +22,20 @@ export function formatHours(hours: number): string {
   return `${hours} hour${hours === 1 ? '' : 's'}`
 }
 
+/** Countdown text: "2d 3h", "3h 12m", "12m 05s", "45s", or "expired". */
+export function formatTimeLeft(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return 'expired'
+  const total = Math.floor(ms / 1000)
+  const d = Math.floor(total / 86_400)
+  const h = Math.floor((total % 86_400) / 3_600)
+  const m = Math.floor((total % 3_600) / 60)
+  const s = total % 60
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`
+  return `${s}s`
+}
+
 /** Value for <input type="datetime-local"> (local time, minute precision). */
 export function toLocalInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
