@@ -41,6 +41,8 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
 - **Passwords** are hashed with scrypt. `POST /api/file/:token/unlock {password}` returns a short-lived
   (default 5 min) HMAC-signed ticket bound to that token; the download URL needs `?ticket=`. Unlock attempts are
   rate-limited per client + token. Name/size of a locked file are hidden until unlocked.
+- **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
+  the uploader's browser and offers a "Delete this file now" button.
 - **Cleanup job** (every `CLEANUP_INTERVAL_MS`) removes expired/used-up blobs, marks rows deleted, purges old rows
   (unless `CLEANUP_SOFT_DELETE_ONLY`), and sweeps abandoned uploads in `_tmp`. It skips files that started
   downloading within the grace window. Run manually with `pnpm cleanup`.
@@ -57,6 +59,7 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | `GET /api/file/:token/info`             | 404 `NOT_FOUND`; 410 `DELETED` / `EXPIRED` / `LIMIT_REACHED`         |
 | `POST /api/file/:token/unlock`          | 401 `INVALID_PASSWORD`; returns `{ ticket, ticketExpiresAt, file }`  |
 | `GET /api/file/:token/download[?ticket]`| 401 `PASSWORD_REQUIRED` when protected; streams the file             |
+| `DELETE /api/file/:token {deleteKey}`   | uploader deletes early; 403 `FORBIDDEN` on a wrong key, 410 if gone  |
 
 Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.
 Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`.

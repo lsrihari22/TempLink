@@ -1,5 +1,6 @@
 import axios, { type AxiosProgressEvent } from 'axios'
 import type {
+  DeleteResponse,
   FileInfoResponse,
   FileUploadResponse,
   PublicConfigResponse,
@@ -34,6 +35,12 @@ export async function getInfo(token: string): Promise<FileInfoResponse> {
 
 export async function unlock(token: string, password: string): Promise<UnlockResponse> {
   const res = await client.post<UnlockResponse>(`/file/${token}/unlock`, { password })
+  return res.data
+}
+
+/** Uploader-only: delete the file early using the secret key returned by the upload. */
+export async function deleteFile(token: string, deleteKey: string): Promise<DeleteResponse> {
+  const res = await client.delete<DeleteResponse>(`/file/${token}`, { data: { deleteKey } })
   return res.data
 }
 

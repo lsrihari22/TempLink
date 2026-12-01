@@ -64,6 +64,8 @@ const download = (token: string, ticket?: string) =>
   request(app).get(`/api/file/${token}/download`).query(ticket ? { ticket } : {});
 const unlock = (token: string, password: string) =>
   request(app).post(`/api/file/${token}/unlock`).send({ password });
+const remove = (token: string, deleteKey?: unknown) =>
+  request(app).delete(`/api/file/${token}`).send(deleteKey === undefined ? {} : { deleteKey });
 
 /** Wait for something that happens asynchronously (file deletion after a response, etc.). */
 async function eventually(check: () => boolean | Promise<boolean>, timeoutMs = 2000) {
@@ -130,6 +132,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.match(token, /^[a-f0-9]{20}$/);
     assert.equal(maxDownloads, 2);
     assert.equal(passwordProtected, false);
+    assert.match(up.body.data.deleteKey, /^[A-Za-z0-9_-]{43}$/);
 
     const before = await info(token);
     assert.equal(before.status, 200);
@@ -261,6 +264,46 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
 
     assert.equal(await prisma.file.count(), 0);
     await eventually(() => storedFiles().length === 0); // the temp files are removed asynchronously
+  });
+
+  it('the uploader can delete a file early with the delete key', async () => {
+    const up = await upload();
+    const { token, deleteKey } = up.body.data;
+    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
+    assert.ok(row.deleteKeyHash);
+    assert.notEqual(row.deleteKeyHash, deleteKey); // only a hash is stored
+
+    for (const bad of [undefined, '', 'x'.repeat(43)]) {
+      const res = await remove(token, bad);
+      assert.equal(res.status, 403, `expected 403 for ${JSON.stringify(bad)}`);
+      assert.equal(res.body.error.code, 'FORBIDDEN');
+    }
+    assert.equal((await info(token)).status, 200); // still there after bad attempts
+
+    const ok = await remove(token, deleteKey);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, { token, deleted: true });
+    assert.equal(await blobExists(row.storagePath), false);
+
+    const i = await info(token);
+    assert.equal(i.status, 410);
+    assert.equal(i.body.error.code, 'DELETED');
+    assert.equal((await download(token)).status, 410);
+    assert.equal((await remove(token, deleteKey)).status, 410); // deleting twice: already gone
+  });
+
+  it('a delete key only works for its own file', async () => {
+    const a = (await upload()).body.data;
+    const b = (await upload()).body.data;
+    const res = await remove(b.token, a.deleteKey);
+    assert.equal(res.status, 403);
+    assert.equal((await info(b.token)).status, 200);
+  });
+
+  it('expired or used-up files can still be deleted by the uploader', async () => {
+    const { token, deleteKey } = (await upload()).body.data;
+    await prisma.file.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await remove(token, deleteKey)).status, 200);
   });
 
   it('upload without a file is rejected', async () => {

@@ -5,6 +5,7 @@ import upload from '../middleware/upload.js';
 import { validateUploadOptions, type ValidatedUpload } from '../middleware/validation.js';
 import { generateToken } from '../utils/token.js';
 import { hashPassword } from '../utils/password.js';
+import { generateDeleteKey, hashDeleteKey } from '../utils/deleteKey.js';
 import * as fileService from '../services/fileService.js';
 import { storageService } from '../services/storageService.js';
 import { env } from '../env.js';
@@ -23,6 +24,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
   try {
     const passwordHash = validated.password ? await hashPassword(validated.password) : null;
     const token = generateToken();
+    const deleteKey = generateDeleteKey(); // returned once; only its hash is stored
 
     const saved = await storageService.saveFromDisk(f.path, {
       token,
@@ -40,6 +42,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
       expiresAt: validated.expiresAt,
       maxDownloads: validated.maxDownloads,
       passwordHash,
+      deleteKeyHash: hashDeleteKey(deleteKey),
     });
 
     const relative = { info: `/api/file/${token}/info`, download: `/api/file/${token}/download` };
@@ -55,6 +58,7 @@ router.post('/upload', upload.single('file'), validateUploadOptions, async (req:
         expiresAt: record.expiresAt,
         maxDownloads: record.maxDownloads,
         passwordProtected: record.passwordHash !== null,
+        deleteKey,
       },
     });
   } catch (err) {

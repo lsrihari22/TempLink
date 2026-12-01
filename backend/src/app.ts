@@ -8,6 +8,7 @@ import uploadRoutes from './routes/upload.js';
 import downloadRoutes from './routes/download.js';
 import infoRoutes from './routes/info.js';
 import unlockRoutes from './routes/unlock.js';
+import deleteRoutes from './routes/delete.js';
 import { apiLimiter, downloadLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
 import { prisma } from './database/client.js';
 import { env } from './env.js';
@@ -24,14 +25,14 @@ const corsOptions: CorsOptions = {
     if (allowed && allowed.size > 0) return callback(null, allowed.has(origin.toLowerCase()));
     return callback(null, !env.IS_PROD); // no allow-list: open in dev, closed in prod
   },
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['content-type'],
   optionsSuccessStatus: 204,
 };
 app.use(cors(corsOptions));
 app.use(morgan(env.IS_PROD ? 'combined' : 'dev'));
 
-// Only the unlock endpoint takes JSON; keep the limit tiny.
+// Only unlock and delete take JSON; keep the limit tiny.
 app.use(express.json({ limit: '2kb' }));
 
 app.get('/healthz', (_req, res) => {
@@ -60,6 +61,7 @@ app.use('/api', uploadRoutes);
 app.use('/api', infoRoutes);
 app.use('/api', unlockRoutes);
 app.use('/api', downloadRoutes);
+app.use('/api', deleteRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });

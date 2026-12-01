@@ -19,6 +19,7 @@ export type FileRecord = {
   downloadCount: number;
   isDeleted: boolean;
   passwordHash: string | null;
+  deleteKeyHash: string | null;
 };
 
 export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted';
@@ -57,6 +58,7 @@ function mapDbToRecord(row: FileModel): FileRecord {
     downloadCount: row.downloadCount,
     isDeleted: row.isDeleted,
     passwordHash: row.passwordHash,
+    deleteKeyHash: row.deleteKeyHash,
   };
 }
 
@@ -85,6 +87,7 @@ export async function create(input: {
   expiresAt?: Date;
   maxDownloads?: number;
   passwordHash?: string | null;
+  deleteKeyHash?: string | null;
 }): Promise<FileRecord> {
   const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
@@ -98,6 +101,7 @@ export async function create(input: {
         expiresAt,
         maxDownloads: input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS,
         passwordHash: input.passwordHash ?? null,
+        deleteKeyHash: input.deleteKeyHash ?? null,
       },
     });
     return mapDbToRecord(row);
