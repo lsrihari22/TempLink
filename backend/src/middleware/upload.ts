@@ -19,9 +19,8 @@ const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   const extAllowed = env.ALLOWED_EXT_SET ? env.ALLOWED_EXT_SET.has(ext) : true;
 
   if (!mimeAllowed || !extAllowed) {
-    const err: any = new Error('Invalid file type');
-    err.name = 'MulterError';
-    err.code = 'INVALID_FILE_TYPE';
+    // Shaped like a MulterError so the global error handler turns it into a 400.
+    const err = Object.assign(new Error('Invalid file type'), { name: 'MulterError', code: 'INVALID_FILE_TYPE' });
     return cb(err);
   }
   return cb(null, true);
