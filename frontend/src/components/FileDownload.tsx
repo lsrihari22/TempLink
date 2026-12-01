@@ -5,7 +5,8 @@ import { Link, useParams } from 'react-router-dom'
 import type { FileInfoData } from '@templink/shared/types'
 import { downloadUrl, getInfo, unlock } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
-import { formatBytes, formatDate } from '../utils/format'
+import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
+import { useNow } from '../hooks/useNow'
 
 const TOKEN_REGEX = /^[a-f0-9]{20}$/i
 
@@ -25,7 +26,7 @@ export default function FileDownload() {
   const [password, setPassword] = useState('')
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<UiError | null>(null)
-  const [now, setNow] = useState(() => Date.now())
+  const now = useNow(1000)
 
   const fetchInfo = useCallback(() => {
     if (!validToken) return () => {}
@@ -51,12 +52,13 @@ export default function FileDownload() {
     return fetchInfo()
   }, [fetchInfo])
 
-  // Tick so an expired unlock ticket sends the user back to the password form.
+  // When the countdown reaches zero, ask the server again so the page switches to "expired".
+  // (Runs once per false -> true change, so it can't loop.)
+  const expiresAtMs = info.status === 'success' ? new Date(info.data.expiresAt).getTime() : null
+  const expired = expiresAtMs !== null && expiresAtMs <= now
   useEffect(() => {
-    if (!unlocked) return
-    const id = window.setInterval(() => setNow(Date.now()), 5_000)
-    return () => window.clearInterval(id)
-  }, [unlocked])
+    if (expired) return fetchInfo()
+  }, [expired, fetchInfo])
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -72,7 +74,6 @@ export default function FileDownload() {
           setInfo({ status: 'error', error: res.error })
         }
       } else {
-        setNow(Date.now())
         setUnlocked({ ticket: res.data.ticket, expiresAt: new Date(res.data.ticketExpiresAt).getTime(), file: res.data.file })
         setPassword('')
       }
@@ -121,7 +122,7 @@ export default function FileDownload() {
         <h2 className="text-2xl font-semibold">Password required</h2>
         <p className="text-sm text-gray-500">
           This file is protected. {info.data.remainingDownloads} of {info.data.maxDownloads} downloads left, expires{' '}
-          {formatDate(info.data.expiresAt)}.
+          {formatDate(info.data.expiresAt)} ({formatTimeLeft(new Date(info.data.expiresAt).getTime() - now)} left).
         </p>
         {unlocked && <p className="text-sm text-amber-600">Your unlock expired. Enter the password again.</p>}
         <form className="space-y-3" onSubmit={handleUnlock}>
@@ -169,7 +170,8 @@ export default function FileDownload() {
           <span className="font-medium">Size:</span> {formatBytes(details.size)}
         </div>
         <div>
-          <span className="font-medium">Expires:</span> {formatDate(details.expiresAt)}
+          <span className="font-medium">Expires:</span> {formatDate(details.expiresAt)}{' '}
+          <span className="text-gray-500">(in {formatTimeLeft(new Date(details.expiresAt).getTime() - now)})</span>
         </div>
         <div>
           <span className="font-medium">Remaining downloads:</span> {info.data.remainingDownloads} of{' '}
@@ -185,6 +187,11 @@ export default function FileDownload() {
       >
         Download file
       </a>
+      {ticketValid && (
+        <p className="text-xs text-gray-500">
+          Unlocked for {formatTimeLeft(unlocked.expiresAt - now)}, then the password is needed again.
+        </p>
+      )}
 
       <Link className="block text-sm text-blue-600 underline" to="/">
         Upload another file

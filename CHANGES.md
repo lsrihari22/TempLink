@@ -33,5 +33,9 @@
 - Upload returns a secret `deleteKey`; `DELETE /api/file/:token {deleteKey}` removes the file early (403 `FORBIDDEN` on a wrong key). Only a SHA-256 hash is stored (new column `deleteKeyHash`, migration `add_delete_key`).
 - UI: "Delete this file now" with a confirm step under the share links.
 
+## UX: countdown + QR code (follow-up)
+- Live "time left" countdowns on the share panel and download page (`useNow` hook, `formatTimeLeft`); the download page re-checks the server when the countdown hits zero, and shows how long an unlock ticket stays valid.
+- QR code for the share link (`qrcode`, generated in the browser), with a hint that `localhost` links only work on the same computer.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.

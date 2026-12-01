@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import type { UploadData } from '@templink/shared/types'
 import { deleteFile, downloadUrl } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
-import { formatDate } from '../utils/format'
+import { formatDate, formatTimeLeft } from '../utils/format'
+import { useNow } from '../hooks/useNow'
+import QrCode from './QrCode'
 
 type LinkManagerProps = {
   upload: UploadData | null
@@ -35,6 +37,7 @@ function CopyRow({ label, value, copied, onCopy }: { label: string; value: strin
 export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
   const [copied, setCopied] = useState<string | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const now = useNow(1000)
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
@@ -72,7 +75,11 @@ export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
       <div className="space-y-1">
         <h2 className="text-xl font-semibold">Share your file</h2>
         <p className="text-sm text-gray-500">
-          {upload.file.originalName} - expires {formatDate(upload.expiresAt)}, up to {upload.maxDownloads} download
+          {upload.file.originalName} - expires {formatDate(upload.expiresAt)}{' '}
+          <span className="font-medium text-gray-700">
+            ({timeLeftLabel(new Date(upload.expiresAt).getTime() - now)})
+          </span>
+          , up to {upload.maxDownloads} download
           {upload.maxDownloads === 1 ? '' : 's'}.
           {upload.passwordProtected && ' Password protected: share the password separately.'}
         </p>
@@ -90,6 +97,18 @@ export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
         </div>
 
         <CopyRow label="Share link" value={shareUrl} copied={copied === 'share'} onCopy={() => handleCopy(shareUrl, 'share')} />
+        <details className="text-sm">
+          <summary className="cursor-pointer text-gray-600">QR code (open the link on a phone)</summary>
+          <div className="mt-2 space-y-1">
+            <QrCode value={shareUrl} />
+            {isLocalhost() && (
+              <p className="text-xs text-amber-600">
+                This link uses "localhost", which only works on this computer. Phones can scan it once TempLink runs
+                on a real address (deployed, or opened via this PC's network IP).
+              </p>
+            )}
+          </div>
+        </details>
         {directDownload && (
           <CopyRow
             label="Direct download"
@@ -110,6 +129,15 @@ export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
       )}
     </div>
   )
+}
+
+function timeLeftLabel(ms: number): string {
+  const left = formatTimeLeft(ms)
+  return left === 'expired' ? 'expired' : `${left} left`
+}
+
+function isLocalhost(): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 }
 
 function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteKey: string; onDeleted: () => void }) {
