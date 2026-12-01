@@ -7,28 +7,44 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model File {
-  id             String    @id @default(uuid())
-  token          String    @unique
-  originalName   String
-  fileSize       BigInt
-  mimeType       String
-  storagePath    String
-  createdAt      DateTime  @default(now())
+/// One share link. It can contain several files (ShareFile). Table renamed from "files" in the
+/// multi_file_shares migration.
+model Share {
+  id             String      @id @default(uuid())
+  token          String      @unique
+  createdAt      DateTime    @default(now())
   expiresAt      DateTime
-  maxDownloads   Int       @default(1)
-  downloadCount  Int       @default(0)
-  isDeleted      Boolean   @default(false)
-  // Set when the blob is removed; drives the purge window in the cleanup job.
+  /// Download limit, applied to EACH file of the share ("Download all" counts once per file).
+  maxDownloads   Int         @default(1)
+  isDeleted      Boolean     @default(false)
+  // Set when the blobs are removed; drives the purge window in the cleanup job.
   deletedAt      DateTime?
   // Set every time a download starts; lets cleanup avoid deleting a file mid-stream.
   lastDownloadAt DateTime?
-  // scrypt hash, null when the file is not password protected.
+  // scrypt hash, null when the share is not password protected.
   passwordHash   String?
-  // SHA-256 of the uploader's secret delete key; null for files uploaded before this feature.
+  // SHA-256 of the uploader's secret delete key; null for shares uploaded before that feature.
   deleteKeyHash  String?
+  files          ShareFile[]
 
   @@index([expiresAt])
   @@index([isDeleted, deletedAt])
-  @@map("files")
+  @@map("shares")
+}
+
+/// One file inside a share, with its own download counter.
+model ShareFile {
+  id            String @id @default(uuid())
+  shareId       String
+  share         Share  @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  /// Order in which the files were added (0, 1, 2, …).
+  position      Int
+  originalName  String
+  fileSize      BigInt
+  mimeType      String
+  storagePath   String
+  downloadCount Int    @default(0)
+
+  @@index([shareId])
+  @@map("share_files")
 }

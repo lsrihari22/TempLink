@@ -11,8 +11,11 @@ vi.mock(import('../services/api'), async (importOriginal) => ({
   uploadFormData: vi.fn(),
 }))
 
+// Tiny limits on purpose, so every limit is easy to hit in a test.
 const CONFIG: PublicConfig = {
-  maxFileSizeBytes: 1024, // tiny on purpose, so "too large" is easy to test
+  maxFileSizeBytes: 1024, // 1.0 KB per file
+  maxFiles: 3,
+  maxTotalSizeBytes: 1536, // 1.5 KB together
   defaultExpiryHours: 24,
   maxExpiryHours: 168,
   defaultMaxDownloads: 2, // not 1, to prove the prefilled value really comes from the server
@@ -24,12 +27,15 @@ const CONFIG: PublicConfig = {
 const UPLOADED: UploadData = {
   token: 'a1b2c3d4e5f6a7b8c9d0',
   links: { relative: { info: '/api/file/x/info', download: '/api/file/x/download' } },
-  file: { originalName: 'hello.txt', mimeType: 'text/plain', size: 5 },
+  files: [{ id: 'f1', originalName: 'hello.txt', mimeType: 'text/plain', size: 5 }],
+  totalSize: 5,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   maxDownloads: 3,
   passwordProtected: true,
   deleteKey: 'k',
 }
+
+const file = (name: string, content = 'hello', type = 'text/plain') => new File([content], name, { type })
 
 async function setup() {
   vi.mocked(api.getConfig).mockResolvedValue({ data: CONFIG })
@@ -37,64 +43,98 @@ async function setup() {
   const user = userEvent.setup()
   const { container } = render(<FileUpload onSuccess={onSuccess} />)
   // Wait until the server limits (from /api/config) are shown.
-  await screen.findByText('Up to 1.0 KB · the link expires automatically.')
+  await screen.findByText(/Up to 3 files in one link · 1\.0 KB each/)
   const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
-  const pick = async (content = 'hello', name = 'hello.txt', type = 'text/plain') => {
-    await user.upload(fileInput, new File([content], name, { type }))
-    await screen.findByText(name)
+  const pick = async (...files: File[]) => {
+    await user.upload(fileInput, files)
   }
-  const submit = () => user.click(screen.getByRole('button', { name: 'Upload file' }))
+  const submit = () => user.click(screen.getByRole('button', { name: /^Upload/ }))
   const sent = (call = 0) => vi.mocked(api.uploadFormData).mock.calls[call][0]
-  return { user, onSuccess, pick, submit, sent }
+  const listed = () => screen.queryAllByRole('listitem').map((li) => li.querySelector('p')?.textContent)
+  return { user, onSuccess, pick, submit, sent, listed }
 }
 
 describe('FileUpload', () => {
-  it('disables the upload button until a file is chosen', async () => {
+  it('disables the upload button until a file is chosen, and counts the files', async () => {
     const { pick } = await setup()
-    const button = screen.getByRole('button', { name: 'Upload file' })
-    expect(button).toBeDisabled()
-    await pick()
-    expect(button).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Upload file' })).toBeDisabled()
+    await pick(file('a.txt'))
+    expect(screen.getByRole('button', { name: 'Upload file' })).toBeEnabled()
+    await pick(file('b.txt'))
+    expect(screen.getByRole('button', { name: 'Upload 2 files' })).toBeEnabled()
   })
 
   it('previews a picked image and lets you remove it', async () => {
     const { user, pick } = await setup()
-    await pick('fake-png-bytes', 'photo.png', 'image/png')
+    await pick(file('photo.png', 'fake-png-bytes', 'image/png'))
     // A local object URL: the picture is shown straight from memory, nothing is uploaded for it.
-    expect(screen.getByAltText('Preview of photo.png').getAttribute('src')).toMatch(/^blob:/)
+    expect((await screen.findByAltText('Preview of photo.png')).getAttribute('src')).toMatch(/^blob:/)
 
-    await user.click(screen.getByRole('button', { name: 'Remove file' }))
+    await user.click(screen.getByRole('button', { name: 'Remove photo.png' }))
     expect(screen.queryByText('photo.png')).not.toBeInTheDocument()
-    expect(screen.getByText(/drag & drop a file/i)).toBeInTheDocument()
+    expect(screen.getByText(/drag & drop files/i)).toBeInTheDocument()
   })
 
   it('shows an icon (not a thumbnail) for non-image files', async () => {
     const { pick } = await setup()
-    await pick('%PDF', 'notes.pdf', 'application/pdf')
+    await pick(file('notes.pdf', '%PDF', 'application/pdf'))
     expect(screen.queryByAltText(/preview of/i)).not.toBeInTheDocument()
     expect(screen.getByText('pdf')).toBeInTheDocument() // extension label on the icon tile
+  })
+
+  it('adds files in several steps, skips duplicates and stops at the file limit', async () => {
+    const { pick, listed } = await setup()
+    const a = file('a.txt')
+    const b = file('b.txt')
+    await pick(a, b)
+    await pick(b, file('c.txt')) // b again: skipped
+    expect(listed()).toEqual(['a.txt', 'b.txt', 'c.txt'])
+    expect(screen.getByText(/3 files ·/)).toBeInTheDocument()
+    expect(screen.queryByText('Add more files')).not.toBeInTheDocument() // full: no more drop zone
+  })
+
+  it('tells you when files did not fit', async () => {
+    const { pick, listed } = await setup()
+    await pick(file('a.txt'), file('b.txt'), file('c.txt'), file('d.txt'))
+    expect(listed()).toEqual(['a.txt', 'b.txt', 'c.txt'])
+    expect(screen.getByText('Only 3 files fit in one link; 1 not added.')).toBeInTheDocument()
   })
 
   it('prefills max downloads and expiry with the server defaults', async () => {
     await setup()
     expect(screen.getByLabelText('Max downloads')).toHaveValue(2)
-    expect(screen.queryByText(/blank =/i)).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: '1 day' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('radio', { name: '7 days' })).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('rejects a file larger than the server limit without uploading', async () => {
+  it('says "per file" once there are several files', async () => {
+    const { pick } = await setup()
+    await pick(file('a.txt'), file('b.txt'))
+    expect(screen.getByLabelText('Max downloads (per file)')).toBeInTheDocument()
+    expect(screen.getByText(/“Download all” counts once for each file/)).toBeInTheDocument()
+  })
+
+  it('rejects a file larger than the per-file limit without uploading', async () => {
     const { pick, submit } = await setup()
-    await pick('x'.repeat(2048), 'big.txt')
-    expect(screen.getByText(/too large/)).toBeInTheDocument()
+    await pick(file('big.txt', 'x'.repeat(2048)))
+    expect(screen.getByText(/too large \(max 1\.0 KB\)/)).toBeInTheDocument()
     await submit()
-    expect(await screen.findByRole('alert')).toHaveTextContent('File is too large (max 1.0 KB).')
+    expect(await screen.findByRole('alert')).toHaveTextContent('“big.txt” is too large (max 1.0 KB per file).')
+    expect(api.uploadFormData).not.toHaveBeenCalled()
+  })
+
+  it('rejects files that are too large together', async () => {
+    const { pick, submit } = await setup()
+    await pick(file('a.txt', 'x'.repeat(800)), file('b.txt', 'y'.repeat(800))) // each fine, 1600 B together
+    expect(screen.getByText(/too large together/)).toBeInTheDocument()
+    await submit()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The files are too large together (max 1.5 KB in total).')
     expect(api.uploadFormData).not.toHaveBeenCalled()
   })
 
   it('blocks max downloads above the server cap', async () => {
     const { user, pick, submit } = await setup()
-    await pick()
+    await pick(file('a.txt'))
     const input = screen.getByLabelText('Max downloads')
     expect(input).toHaveAttribute('max', '10') // cap comes from /api/config
     await user.clear(input)
@@ -108,32 +148,33 @@ describe('FileUpload', () => {
 
   it('validates the password length', async () => {
     const { user, pick, submit } = await setup()
-    await pick()
+    await pick(file('a.txt'))
     await user.type(screen.getByLabelText('Password (optional)'), '123')
     await submit()
     expect(await screen.findByRole('alert')).toHaveTextContent('Password must be at least 6 characters.')
     expect(api.uploadFormData).not.toHaveBeenCalled()
   })
 
-  it('sends the defaults when nothing is changed', async () => {
+  it('sends all files and the defaults when nothing else is changed', async () => {
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
     const { onSuccess, pick, submit, sent } = await setup()
-    await pick()
+    await pick(file('a.txt'), file('b.csv', '1,2', 'text/csv'))
     await submit()
 
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(UPLOADED, expect.any(File)))
-    expect((sent().get('file') as File).name).toBe('hello.txt')
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(UPLOADED, [expect.any(File), expect.any(File)]))
+    expect((sent().getAll('files') as File[]).map((f) => f.name)).toEqual(['a.txt', 'b.csv'])
     expect(sent().get('maxDownloads')).toBe('2')
     expect(sent().get('expiresInHours')).toBe('24') // relative: the server applies its own clock
     expect(sent().get('expiresAt')).toBeNull()
     expect(sent().get('password')).toBeNull()
     expect(screen.getByText('Upload complete! Share the link below.')).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0) // form reset for the next upload
   })
 
   it('sends the chosen options', async () => {
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
     const { user, onSuccess, pick, submit, sent } = await setup()
-    await pick()
+    await pick(file('a.txt'))
     await user.clear(screen.getByLabelText('Max downloads'))
     await user.type(screen.getByLabelText('Max downloads'), '3')
     await user.type(screen.getByLabelText('Password (optional)'), 'secret123')
@@ -149,7 +190,7 @@ describe('FileUpload', () => {
   it('sends an absolute date for a custom expiry', async () => {
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
     const { user, onSuccess, pick, submit, sent } = await setup()
-    await pick()
+    await pick(file('a.txt'))
     await user.click(screen.getByRole('radio', { name: 'Custom' }))
     expect(screen.getByLabelText('Custom expiry date and time')).not.toHaveValue('') // prefilled
     await submit()
@@ -164,12 +205,12 @@ describe('FileUpload', () => {
       .mockResolvedValueOnce({ error: { code: 'RATE_LIMITED', message: 'Too many' } })
       .mockResolvedValueOnce({ data: UPLOADED })
     const { user, onSuccess, pick, submit } = await setup()
-    await pick()
+    await pick(file('a.txt'))
     await submit()
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests')
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(UPLOADED, expect.any(File)))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(UPLOADED, [expect.any(File)]))
     expect(api.uploadFormData).toHaveBeenCalledTimes(2)
   })
 })

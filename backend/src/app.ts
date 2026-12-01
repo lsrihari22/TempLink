@@ -54,6 +54,7 @@ app.get('/readyz', async (req, res) => {
 app.use('/api', apiLimiter);
 app.use('/api/upload', uploadLimiter);
 app.use('/api/file/:token/download', downloadLimiter);
+app.use('/api/file/:token/files', downloadLimiter); // per-file downloads
 app.use('/api/file/:token/unlock', unlockLimiter);
 
 app.use('/api', configRoutes);
@@ -76,10 +77,13 @@ app.use((err: HandlerError, _req: Request, res: Response, next: NextFunction) =>
 
   if (err?.name === 'MulterError') {
     const tooBig = err.code === 'LIMIT_FILE_SIZE';
+    const tooMany = err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE';
     const code = tooBig || err.code === 'INVALID_FILE_TYPE' ? 'INVALID_FILE' : 'BAD_REQUEST';
     const message = tooBig
-      ? `File is too large (max ${Math.round(env.MAX_FILE_SIZE_BYTES / 1024 / 1024)} MB)`
-      : err.message || 'Invalid upload';
+      ? `A file is too large (max ${Math.round(env.MAX_FILE_SIZE_BYTES / 1024 / 1024)} MB per file)`
+      : tooMany
+        ? `Too many files (max ${env.MAX_FILES})`
+        : err.message || 'Invalid upload';
     return res.status(400).json({ error: { code, message } });
   }
   if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
 
 // A share link looks like http://localhost:5174/<20 hex chars>
 const SHARE_LINK = /^http:\/\/localhost:5174\/[a-f0-9]{20}$/
@@ -12,19 +13,28 @@ type UploadOptions = {
   password?: string
 }
 
-/** Uploads a file through the UI and returns the share link shown afterwards. */
-async function uploadFile(page: Page, opts: UploadOptions = {}): Promise<string> {
-  const name = opts.name ?? 'hello.txt'
+type FileSpec = { name: string; content: string | Buffer; mimeType?: string }
+
+/** Uploads one file (UploadOptions) or several (extraFiles) through the UI; returns the share link. */
+async function uploadFile(page: Page, opts: UploadOptions = {}, extraFiles: FileSpec[] = []): Promise<string> {
+  const first: FileSpec = {
+    name: opts.name ?? 'hello.txt',
+    content: opts.content ?? 'hello from e2e',
+    mimeType: opts.mimeType,
+  }
+  const all = [first, ...extraFiles]
   await page.goto('/')
-  await page.locator('input[type="file"]').setInputFiles({
-    name,
-    mimeType: opts.mimeType ?? 'text/plain',
-    buffer: Buffer.isBuffer(opts.content) ? opts.content : Buffer.from(opts.content ?? 'hello from e2e'),
-  })
-  await expect(page.getByText(name, { exact: true })).toBeVisible() // the picked-file chip
-  if (opts.maxDownloads) await page.getByLabel('Max downloads').fill(opts.maxDownloads)
+  await page.locator('input[type="file"]').setInputFiles(
+    all.map((f) => ({
+      name: f.name,
+      mimeType: f.mimeType ?? 'text/plain',
+      buffer: Buffer.isBuffer(f.content) ? f.content : Buffer.from(f.content),
+    })),
+  )
+  for (const f of all) await expect(page.getByText(f.name, { exact: true })).toBeVisible() // picked-file rows
+  if (opts.maxDownloads) await page.getByLabel(/^Max downloads/).fill(opts.maxDownloads)
   if (opts.password) await page.getByLabel('Password (optional)').fill(opts.password)
-  await page.getByRole('button', { name: 'Upload file' }).click()
+  await page.getByRole('button', { name: /^Upload (file|\d+ files)$/ }).click()
 
   await expect(page.getByText('Upload complete! Share the link below.')).toBeVisible()
   const link = page.getByRole('link', { name: SHARE_LINK })
@@ -58,6 +68,48 @@ test('upload, share and download; the link dies after its last download', async 
   await expect(page.getByText(/download limit for this file has been reached|has been deleted/i)).toBeVisible()
 })
 
+test('several files behind one link: per-file downloads and "Download all"', async ({ page }) => {
+  const png = await (async () => {
+    await page.goto('/')
+    return page.locator('header').screenshot() // a genuine PNG
+  })()
+  const shareUrl = await uploadFile(page, { name: 'notes.txt', content: 'first file', maxDownloads: '1' }, [
+    { name: 'photo.png', content: png, mimeType: 'image/png' },
+    { name: 'data.csv', content: 'a,b\n1,2\n', mimeType: 'text/csv' },
+  ])
+
+  // Share panel: one link, three files listed.
+  await expect(page.getByRole('heading', { name: '3 files' })).toBeVisible()
+  const listed = page.getByRole('list', { name: 'Files in this link' }).getByRole('listitem')
+  await expect(listed).toHaveCount(3)
+
+  // Download page: one file on its own…
+  await page.goto(shareUrl)
+  await expect(page.getByRole('heading', { name: '3 files' })).toBeVisible()
+  const [single] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download data.csv' }).click(),
+  ])
+  expect(single.suggestedFilename()).toBe('data.csv')
+  expect(await fs.readFile(await single.path(), 'utf8')).toBe('a,b\n1,2\n')
+  await expect(page.getByText('Used up')).toBeVisible() // data.csv's only download is spent
+
+  // …then "Download all": a zip with the two files that still have downloads left.
+  const [zip] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download all (.zip)' }).click(),
+  ])
+  expect(zip.suggestedFilename()).toMatch(/^templink-[a-f0-9]{8}\.zip$/)
+  const entries = unzipSync(new Uint8Array(await fs.readFile(await zip.path())))
+  expect(Object.keys(entries).sort()).toEqual(['notes.txt', 'photo.png'])
+  expect(strFromU8(entries['notes.txt'])).toBe('first file')
+  expect(Buffer.from(entries['photo.png']).equals(png)).toBe(true) // byte-for-byte identical
+
+  // Every file used up: the link is gone.
+  await page.reload()
+  await expect(page.getByText(/download limit for this file has been reached|has been deleted/i)).toBeVisible()
+})
+
 test('password-protected files need the right password', async ({ page }) => {
   const shareUrl = await uploadFile(page, { content: 'top secret', password: 'secret123' })
   await expect(page.getByText(/share the password separately/i)).toBeVisible()
@@ -66,11 +118,11 @@ test('password-protected files need the right password', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Password required' })).toBeVisible()
   await expect(page.getByText('hello.txt')).toHaveCount(0) // name stays hidden while locked
 
-  await page.getByLabel('Password').fill('wrong-password')
+  await page.getByLabel('Password', { exact: true }).fill('wrong-password')
   await page.getByRole('button', { name: 'Unlock' }).click()
   await expect(page.getByRole('alert')).toHaveText('Incorrect password. Please try again.')
 
-  await page.getByLabel('Password').fill('secret123')
+  await page.getByLabel('Password', { exact: true }).fill('secret123')
   await page.getByRole('button', { name: 'Unlock' }).click()
   await expect(page.getByText(/Unlocked for/)).toBeVisible()
   expect(await downloadFile(page)).toEqual({ name: 'hello.txt', text: 'top secret' })

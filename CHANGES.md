@@ -60,5 +60,12 @@
 - Neutral colours are theme tokens (CSS variables: `bg-surface`, `text-fg`, `ring-line`, …) so components switch automatically; coloured tints have `dark:` variants. The QR code keeps a white background for scanning.
 - An inline script in index.html applies the theme before the app loads (no white flash).
 
+## Multiple files per link (follow-up)
+- Data model: `files` table → `shares` (one link) + new `share_files` (one row per file, own download counter). Hand-written migration `multi_file_shares` keeps existing links (copies each file into `share_files`).
+- Upload accepts up to `MAX_FILES` files (field `files`), `MAX_TOTAL_SIZE_MB` together; per-file type detection; all-or-nothing cleanup.
+- `maxDownloads` counts per file. New `GET /api/file/:token/files/:fileId/download`; `/download` streams a zip (archiver) of every file with downloads left. Share retired when all files are used up.
+- `/info?ticket=` shows a locked share's files to whoever unlocked it. Cleanup job works per share and deletes all its blobs.
+- UI: pick/drop several files (add in steps, duplicates skipped, per-file + total limits), share panel lists files, download page with "Download all (.zip)" and a button per file. Accessibility fix: explicit `aria-label`s on per-file download and copy buttons.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).

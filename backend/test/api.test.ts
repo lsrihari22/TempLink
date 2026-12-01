@@ -1,6 +1,7 @@
 // Integration tests: real HTTP requests (via supertest) against the real Express app and a real
 // PostgreSQL test database. They check the rules that matter most: download limits (also under
-// concurrency), expiry, passwords + tickets, rate limiting, and that failed uploads leave no files.
+// concurrency, per file, and for "download all"), expiry, passwords + tickets, rate limiting,
+// multi-file shares, and that failed uploads leave no files behind.
 //
 // Needs TEST_DATABASE_URL (shell or backend/.env). That database is WIPED before every test, so its
 // name must contain "test". Without it the suite is skipped locally and fails in CI.
@@ -12,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import { strFromU8, unzipSync } from 'fflate';
 import type { Express } from 'express';
 import type { PrismaClient } from '@prisma/client';
 
@@ -41,34 +43,60 @@ let runCleanup: () => Promise<unknown>;
 let blobExists: (storageKey: string) => Promise<boolean>;
 
 const TEXT = 'hello world';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
 
-type UploadOptions = { name?: string; content?: string | Buffer; contentType?: string };
+type FileSpec = { name?: string; content?: string | Buffer; contentType?: string };
 
-/** POST /api/upload with a small text file plus optional form fields. */
-function upload(fields: Record<string, string> = {}, opts: UploadOptions = {}) {
-  let req = request(app)
-    .post('/api/upload')
-    .attach('file', typeof opts.content === 'string' || opts.content === undefined ? Buffer.from(opts.content ?? TEXT) : opts.content, {
-      filename: opts.name ?? 'hello.txt',
-      contentType: opts.contentType ?? 'text/plain',
-    });
+/** POST /api/upload with one or more files (field "files") plus optional form fields. */
+function upload(fields: Record<string, string> = {}, files: FileSpec | FileSpec[] = {}, field = 'files') {
+  let req = request(app).post('/api/upload');
+  for (const f of Array.isArray(files) ? files : [files]) {
+    const content = f.content === undefined || typeof f.content === 'string' ? Buffer.from(f.content ?? TEXT) : f.content;
+    req = req.attach(field, content, { filename: f.name ?? 'hello.txt', contentType: f.contentType ?? 'text/plain' });
+  }
   for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
   return req;
 }
 
-async function uploadToken(fields: Record<string, string> = {}, opts: UploadOptions = {}): Promise<string> {
-  const res = await upload(fields, opts);
+async function uploadToken(fields: Record<string, string> = {}, files: FileSpec | FileSpec[] = {}): Promise<string> {
+  const res = await upload(fields, files);
   assert.equal(res.status, 200, JSON.stringify(res.body));
   return res.body.data.token;
 }
 
-const info = (token: string) => request(app).get(`/api/file/${token}/info`);
+const THREE_FILES: FileSpec[] = [
+  { name: 'notes.txt', content: 'first file' },
+  { name: 'pixel.png', content: PNG, contentType: 'image/png' },
+  { name: 'data.csv', content: 'a,b\n1,2\n', contentType: 'text/csv' },
+];
+
+/** Collects a binary response body (zip) into a Buffer. (At runtime `res` is Node's response stream.) */
+function binary(res: unknown, cb: (err: Error | null, body: Buffer) => void) {
+  const stream = res as NodeJS.ReadableStream;
+  const chunks: Buffer[] = [];
+  stream.on('data', (c: Buffer) => chunks.push(c));
+  stream.on('end', () => cb(null, Buffer.concat(chunks)));
+}
+
+const info = (token: string, ticket?: string) =>
+  request(app).get(`/api/file/${token}/info`).query(ticket ? { ticket } : {});
 const download = (token: string, ticket?: string) =>
   request(app).get(`/api/file/${token}/download`).query(ticket ? { ticket } : {});
+const downloadOne = (token: string, fileId: string, ticket?: string) =>
+  request(app).get(`/api/file/${token}/files/${fileId}/download`).query(ticket ? { ticket } : {});
+const downloadZip = (token: string, ticket?: string) => download(token, ticket).buffer(true).parse(binary);
 const unlock = (token: string, password: string) =>
   request(app).post(`/api/file/${token}/unlock`).send({ password });
 const remove = (token: string, deleteKey?: unknown) =>
   request(app).delete(`/api/file/${token}`).send(deleteKey === undefined ? {} : { deleteKey });
+
+/** Zip bytes → { "name.ext": "text content" } */
+function zipContents(body: Buffer): Record<string, string> {
+  return Object.fromEntries(Object.entries(unzipSync(new Uint8Array(body))).map(([n, b]) => [n, strFromU8(b)]));
+}
 
 /** Wait for something that happens asynchronously (file deletion after a response, etc.). */
 async function eventually(check: () => boolean | Promise<boolean>, timeoutMs = 2000) {
@@ -101,8 +129,8 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
   });
 
   beforeEach(async () => {
-    // Every test starts from an empty table and an empty storage folder.
-    await prisma.$executeRaw`TRUNCATE TABLE "files"`;
+    // Every test starts from empty tables and an empty storage folder.
+    await prisma.$executeRaw`TRUNCATE TABLE "shares" CASCADE`;
     for (const entry of fs.readdirSync(TEST_STORAGE)) {
       const p = path.join(TEST_STORAGE, entry);
       if (entry === '_tmp') for (const f of fs.readdirSync(p)) fs.rmSync(path.join(p, f), { force: true });
@@ -113,6 +141,11 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
   after(async () => {
     await prisma?.$disconnect();
   });
+
+  const shareFiles = (token: string) =>
+    prisma.shareFile.findMany({ where: { share: { token } }, orderBy: { position: 'asc' } });
+
+  // ---------------------------------------------------------------- basics
 
   it('GET /readyz reports ready when the database is reachable', async () => {
     const res = await request(app).get('/readyz');
@@ -126,42 +159,54 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(res.body.data.maxDownloadsCap, 10);
     assert.equal(res.body.data.maxExpiryHours, 168);
     assert.equal(res.body.data.passwordMinLength, 6);
+    assert.equal(res.body.data.maxFiles, 10);
+    assert.equal(res.body.data.maxTotalSizeBytes, 1024 * 1024); // set to 1 MB in test/setup.ts
   });
 
-  it('upload -> info -> download round trip', async () => {
+  it('upload -> info -> download round trip (one file)', async () => {
     const up = await upload({ maxDownloads: '2' });
     assert.equal(up.status, 200, JSON.stringify(up.body));
-    const { token, maxDownloads, passwordProtected } = up.body.data;
+    const { token, maxDownloads, passwordProtected, files, totalSize } = up.body.data;
     assert.match(token, /^[a-f0-9]{20}$/);
     assert.equal(maxDownloads, 2);
     assert.equal(passwordProtected, false);
     assert.match(up.body.data.deleteKey, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(files.length, 1);
+    assert.equal(files[0].originalName, 'hello.txt');
+    assert.equal(totalSize, TEXT.length);
 
     const before = await info(token);
     assert.equal(before.status, 200);
-    assert.equal(before.body.data.originalName, 'hello.txt');
-    assert.equal(before.body.data.size, TEXT.length);
-    assert.equal(before.body.data.remainingDownloads, 2);
+    assert.equal(before.body.data.fileCount, 1);
+    assert.equal(before.body.data.files[0].originalName, 'hello.txt');
+    assert.equal(before.body.data.files[0].size, TEXT.length);
+    assert.equal(before.body.data.files[0].remainingDownloads, 2);
     assert.equal(before.body.data.status, 'active');
 
-    const dl = await download(token);
+    const dl = await download(token); // single-file share: /download is the file itself
     assert.equal(dl.status, 200);
     assert.equal(dl.text, TEXT);
     assert.match(dl.headers['content-disposition'], /attachment; filename="hello\.txt"/);
     assert.equal(dl.headers['cache-control'], 'no-store');
 
     const afterDl = await info(token);
-    assert.equal(afterDl.body.data.remainingDownloads, 1);
+    assert.equal(afterDl.body.data.files[0].remainingDownloads, 1);
   });
 
-  it('the last allowed download deletes the file', async () => {
+  it('the legacy single "file" field still works', async () => {
+    const res = await upload({}, { name: 'old-client.txt' }, 'file');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.files[0].originalName, 'old-client.txt');
+  });
+
+  it('the last allowed download deletes the share', async () => {
     const token = await uploadToken({ maxDownloads: '1' });
     assert.equal((await download(token)).status, 200);
 
-    // The route removes the blob and marks the row deleted right after the response finishes.
-    await eventually(async () => (await prisma.file.findUnique({ where: { token } }))?.isDeleted === true);
-    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
-    assert.equal(await blobExists(row.storagePath), false);
+    // The route removes the blob and marks the share deleted right after the response finishes.
+    await eventually(async () => (await prisma.share.findUnique({ where: { token } }))?.isDeleted === true);
+    const [file] = await shareFiles(token);
+    assert.equal(await blobExists(file.storagePath), false);
 
     const again = await download(token);
     assert.equal(again.status, 410);
@@ -175,13 +220,23 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     const statuses = results.map((r) => r.status).sort();
     assert.deepEqual(statuses, [200, 410, 410, 410, 410]);
 
-    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
-    assert.equal(row.downloadCount, 1);
+    const [file] = await shareFiles(token);
+    assert.equal(file.downloadCount, 1);
+  });
+
+  it('the counting guard itself: 10 simultaneous claims, limit 3 → exactly 3 succeed', async () => {
+    // Straight at the SQL (no streaming, no blob deletion that could hide a broken guard).
+    const { consumeFiles } = await import('../src/services/fileService.js');
+    const up = await upload({ maxDownloads: '3' }, THREE_FILES.slice(0, 1));
+    const { token, files } = up.body.data;
+    const claims = await Promise.all(Array.from({ length: 10 }, () => consumeFiles(token, [files[0].id])));
+    assert.equal(claims.filter((ids) => ids.length === 1).length, 3);
+    assert.equal((await shareFiles(token))[0].downloadCount, 3);
   });
 
   it('expired links answer 410 EXPIRED', async () => {
     const token = await uploadToken();
-    await prisma.file.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await prisma.share.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
 
     const i = await info(token);
     assert.equal(i.status, 410);
@@ -192,20 +247,160 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(d.body.error.code, 'EXPIRED');
   });
 
-  it('password-protected files need the password, then a ticket', async () => {
-    const token = await uploadToken({ password: 'secret123' });
+  // ---------------------------------------------------------------- multi-file shares
+
+  it('several files of different types go behind one link', async () => {
+    const res = await upload({ maxDownloads: '2' }, THREE_FILES);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const { token, files, totalSize } = res.body.data;
+    assert.deepEqual(
+      files.map((f: { originalName: string; mimeType: string }) => [f.originalName, f.mimeType]),
+      [
+        ['notes.txt', 'text/plain'],
+        ['pixel.png', 'image/png'],
+        ['data.csv', 'text/csv'],
+      ],
+    );
+    assert.equal(totalSize, 'first file'.length + PNG.length + 'a,b\n1,2\n'.length);
+
+    // One share row, three file rows, three distinct blobs on disk.
+    assert.equal(await prisma.share.count(), 1);
+    const rows = await shareFiles(token);
+    assert.equal(rows.length, 3);
+    assert.equal(new Set(rows.map((r) => r.storagePath)).size, 3);
+    for (const r of rows) assert.equal(await blobExists(r.storagePath), true);
+
+    const i = await info(token);
+    assert.equal(i.body.data.fileCount, 3);
+    assert.deepEqual(
+      i.body.data.files.map((f: { remainingDownloads: number }) => f.remainingDownloads),
+      [2, 2, 2],
+    );
+  });
+
+  it('each file can be downloaded on its own, and only its own counter changes', async () => {
+    const up = await upload({ maxDownloads: '2' }, THREE_FILES);
+    const { token, files } = up.body.data;
+
+    const res = await downloadOne(token, files[2].id);
+    assert.equal(res.status, 200);
+    assert.equal(res.text, 'a,b\n1,2\n');
+    assert.match(res.headers['content-disposition'], /filename="data\.csv"/);
+
+    const i = await info(token);
+    assert.deepEqual(
+      i.body.data.files.map((f: { remainingDownloads: number }) => f.remainingDownloads),
+      [2, 2, 1],
+    );
+  });
+
+  it('"download all" returns a zip of every file and counts once per file', async () => {
+    const up = await upload({ maxDownloads: '2' }, THREE_FILES);
+    const { token } = up.body.data;
+
+    const res = await downloadZip(token);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-type'], 'application/zip');
+    assert.match(res.headers['content-disposition'], /filename="templink-[a-f0-9]{8}\.zip"/);
+    const contents = zipContents(res.body);
+    assert.deepEqual(Object.keys(contents).sort(), ['data.csv', 'notes.txt', 'pixel.png']);
+    assert.equal(contents['notes.txt'], 'first file');
+    assert.equal(contents['data.csv'], 'a,b\n1,2\n');
+
+    const rows = await shareFiles(token);
+    assert.deepEqual(
+      rows.map((r) => r.downloadCount),
+      [1, 1, 1],
+    );
+  });
+
+  it('"download all" skips used-up files; the link dies when every file is used up', async () => {
+    const up = await upload({ maxDownloads: '1' }, THREE_FILES);
+    const { token, files } = up.body.data;
+
+    assert.equal((await downloadOne(token, files[0].id)).status, 200); // notes.txt used up
+    const again = await downloadOne(token, files[0].id);
+    assert.equal(again.status, 410);
+    assert.equal(again.body.error.code, 'LIMIT_REACHED');
+    assert.equal((await info(token)).status, 200); // share still active: two files left
+
+    const zip = await downloadZip(token);
+    assert.equal(zip.status, 200);
+    assert.deepEqual(Object.keys(zipContents(zip.body)).sort(), ['data.csv', 'pixel.png']);
+
+    // Every file is used up now: the share is retired and all blobs removed.
+    await eventually(async () => (await prisma.share.findUnique({ where: { token } }))?.isDeleted === true);
+    for (const r of await shareFiles(token)) assert.equal(await blobExists(r.storagePath), false);
+    assert.equal((await info(token)).status, 410);
+    assert.equal((await download(token)).status, 410);
+  });
+
+  it('concurrent "download all" requests never exceed the limit', async () => {
+    const token = await uploadToken({ maxDownloads: '1' }, THREE_FILES.slice(0, 2));
+    const results = await Promise.all(Array.from({ length: 4 }, () => downloadZip(token)));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 410, 410, 410]);
+    assert.deepEqual(
+      (await shareFiles(token)).map((r) => r.downloadCount),
+      [1, 1],
+    );
+  });
+
+  it('duplicate names are made unique inside the zip', async () => {
+    const token = await uploadToken({}, [
+      { name: 'report.txt', content: 'one' },
+      { name: 'report.txt', content: 'two' },
+      { name: 'REPORT.txt', content: 'three' },
+    ]);
+    const contents = zipContents((await downloadZip(token)).body);
+    assert.deepEqual(contents, { 'report.txt': 'one', 'report (2).txt': 'two', 'REPORT (3).txt': 'three' });
+  });
+
+  it('a file id from another share is not found', async () => {
+    const a = (await upload({}, THREE_FILES)).body.data;
+    const b = (await upload({}, THREE_FILES)).body.data;
+    const res = await downloadOne(a.token, b.files[0].id);
+    assert.equal(res.status, 404);
+  });
+
+  it('too many files are rejected and nothing is stored', async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ name: `f${i}.txt`, content: `file ${i}` }));
+    const res = await upload({}, eleven);
+    assert.equal(res.status, 400);
+    assert.match(res.body.error.message, /too many files \(max 10\)/i);
+    assert.equal(await prisma.share.count(), 0);
+    await eventually(() => storedFiles().length === 0);
+  });
+
+  it('the combined size limit applies to all files together', async () => {
+    const big = Buffer.alloc(600 * 1024, 1); // 2 x 600 KB > 1 MB total (each file alone is fine)
+    const res = await upload({}, [
+      { name: 'a.bin', content: big, contentType: 'application/octet-stream' },
+      { name: 'b.bin', content: big, contentType: 'application/octet-stream' },
+    ]);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'INVALID_FILE');
+    assert.match(res.body.error.message, /too large together/);
+    assert.equal(await prisma.share.count(), 0);
+    await eventually(() => storedFiles().length === 0);
+  });
+
+  // ---------------------------------------------------------------- passwords
+
+  it('password-protected shares need the password, then a ticket', async () => {
+    const token = await uploadToken({ password: 'secret123', maxDownloads: '3' }, THREE_FILES);
 
     // The password is stored only as a scrypt hash.
-    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
+    const row = await prisma.share.findUniqueOrThrow({ where: { token } });
     assert.match(row.passwordHash ?? '', /^scrypt\$/);
     assert.ok(!row.passwordHash?.includes('secret123'));
 
-    // Locked: name and size are hidden.
+    // Locked: names and sizes are hidden, only the count is shown.
     const i = await info(token);
     assert.equal(i.status, 200);
     assert.equal(i.body.data.passwordProtected, true);
-    assert.equal(i.body.data.originalName, null);
-    assert.equal(i.body.data.size, null);
+    assert.deepEqual(i.body.data.files, []);
+    assert.equal(i.body.data.fileCount, 3);
+    assert.equal(i.body.data.totalSize, null);
 
     const noTicket = await download(token);
     assert.equal(noTicket.status, 401);
@@ -217,16 +412,25 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
 
     const right = await unlock(token, 'secret123');
     assert.equal(right.status, 200);
-    assert.equal(right.body.data.file.originalName, 'hello.txt');
-    const { ticket } = right.body.data;
+    const { ticket, share } = right.body.data;
     assert.equal(typeof ticket, 'string');
+    assert.equal(share.files.length, 3);
+    assert.equal(share.files[0].originalName, 'notes.txt');
 
-    const dl = await download(token, ticket);
-    assert.equal(dl.status, 200);
-    assert.equal(dl.text, TEXT);
+    assert.equal((await downloadOne(token, share.files[0].id)).status, 401); // per-file needs the ticket too
+    const one = await downloadOne(token, share.files[0].id, ticket);
+    assert.equal(one.status, 200);
+    assert.equal(one.text, 'first file');
+    assert.equal((await downloadZip(token, ticket)).status, 200);
+
+    // With the ticket, /info shows the details again – with fresh counts.
+    const unlockedInfo = await info(token, ticket);
+    assert.equal(unlockedInfo.body.data.files.length, 3);
+    assert.equal(unlockedInfo.body.data.files[0].downloadCount, 2); // per-file + zip
+    assert.deepEqual((await info(token, 'forged.ticket')).body.data.files, []); // a bad ticket shows nothing
   });
 
-  it('a ticket only unlocks the file it was issued for', async () => {
+  it('a ticket only unlocks the share it was issued for', async () => {
     const a = await uploadToken({ password: 'secret123' });
     const b = await uploadToken({ password: 'secret123' });
     const { ticket } = (await unlock(a, 'secret123')).body.data;
@@ -236,7 +440,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(res.body.error.code, 'PASSWORD_REQUIRED');
   });
 
-  it('password guessing is rate limited per file', async () => {
+  it('password guessing is rate limited per share', async () => {
     const target = await uploadToken({ password: 'secret123' });
     const other = await uploadToken({ password: 'secret123' });
 
@@ -247,9 +451,11 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(blocked.status, 429);
     assert.equal(blocked.body.error.code, 'RATE_LIMITED');
 
-    // The limit is per file: guessing on one file doesn't lock the client out of another.
+    // The limit is per share: guessing on one doesn't lock the client out of another.
     assert.equal((await unlock(other, 'secret123')).status, 200);
   });
+
+  // ---------------------------------------------------------------- validation
 
   it('invalid upload options are rejected and leave no file behind', async () => {
     const cases: Record<string, string>[] = [
@@ -260,53 +466,13 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
       { password: '123' },
     ];
     for (const fields of cases) {
-      const res = await upload(fields);
+      const res = await upload(fields, THREE_FILES);
       assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(fields)}`);
       assert.equal(res.body.error.code, 'BAD_REQUEST');
     }
 
-    assert.equal(await prisma.file.count(), 0);
+    assert.equal(await prisma.share.count(), 0);
     await eventually(() => storedFiles().length === 0); // the temp files are removed asynchronously
-  });
-
-  it('the uploader can delete a file early with the delete key', async () => {
-    const up = await upload();
-    const { token, deleteKey } = up.body.data;
-    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
-    assert.ok(row.deleteKeyHash);
-    assert.notEqual(row.deleteKeyHash, deleteKey); // only a hash is stored
-
-    for (const bad of [undefined, '', 'x'.repeat(43)]) {
-      const res = await remove(token, bad);
-      assert.equal(res.status, 403, `expected 403 for ${JSON.stringify(bad)}`);
-      assert.equal(res.body.error.code, 'FORBIDDEN');
-    }
-    assert.equal((await info(token)).status, 200); // still there after bad attempts
-
-    const ok = await remove(token, deleteKey);
-    assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body.data, { token, deleted: true });
-    assert.equal(await blobExists(row.storagePath), false);
-
-    const i = await info(token);
-    assert.equal(i.status, 410);
-    assert.equal(i.body.error.code, 'DELETED');
-    assert.equal((await download(token)).status, 410);
-    assert.equal((await remove(token, deleteKey)).status, 410); // deleting twice: already gone
-  });
-
-  it('a delete key only works for its own file', async () => {
-    const a = (await upload()).body.data;
-    const b = (await upload()).body.data;
-    const res = await remove(b.token, a.deleteKey);
-    assert.equal(res.status, 403);
-    assert.equal((await info(b.token)).status, 200);
-  });
-
-  it('expired or used-up files can still be deleted by the uploader', async () => {
-    const { token, deleteKey } = (await upload()).body.data;
-    await prisma.file.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    assert.equal((await remove(token, deleteKey)).status, 200);
   });
 
   it('expiresInHours sets the expiry relative to the server clock', async () => {
@@ -337,7 +503,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     const token = await uploadToken({}, { name: 'résumé.txt' });
 
     const i = await info(token);
-    assert.equal(i.body.data.originalName, 'résumé.txt');
+    assert.equal(i.body.data.files[0].originalName, 'résumé.txt');
 
     const dl = await download(token);
     assert.equal(dl.status, 200);
@@ -346,14 +512,53 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.match(dl.headers['content-disposition'], /filename\*=UTF-8''r%C3%A9sum%C3%A9\.txt/);
   });
 
+  // ---------------------------------------------------------------- early delete
+
+  it('the uploader can delete a share early with the delete key', async () => {
+    const up = await upload({}, THREE_FILES);
+    const { token, deleteKey } = up.body.data;
+    const row = await prisma.share.findUniqueOrThrow({ where: { token } });
+    assert.ok(row.deleteKeyHash);
+    assert.notEqual(row.deleteKeyHash, deleteKey); // only a hash is stored
+
+    for (const bad of [undefined, '', 'x'.repeat(43)]) {
+      const res = await remove(token, bad);
+      assert.equal(res.status, 403, `expected 403 for ${JSON.stringify(bad)}`);
+      assert.equal(res.body.error.code, 'FORBIDDEN');
+    }
+    assert.equal((await info(token)).status, 200); // still there after bad attempts
+
+    const ok = await remove(token, deleteKey);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, { token, deleted: true });
+    for (const f of await shareFiles(token)) assert.equal(await blobExists(f.storagePath), false); // every file
+
+    const i = await info(token);
+    assert.equal(i.status, 410);
+    assert.equal(i.body.error.code, 'DELETED');
+    assert.equal((await download(token)).status, 410);
+    assert.equal((await remove(token, deleteKey)).status, 410); // deleting twice: already gone
+  });
+
+  it('a delete key only works for its own share', async () => {
+    const a = (await upload()).body.data;
+    const b = (await upload()).body.data;
+    const res = await remove(b.token, a.deleteKey);
+    assert.equal(res.status, 403);
+    assert.equal((await info(b.token)).status, 200);
+  });
+
+  it('expired or used-up shares can still be deleted by the uploader', async () => {
+    const { token, deleteKey } = (await upload()).body.data;
+    await prisma.share.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await remove(token, deleteKey)).status, 200);
+  });
+
+  // ---------------------------------------------------------------- file types
+
   it('the real file type comes from the bytes, not the browser', async () => {
-    // A genuine 1x1 PNG uploaded with a wrong claimed type.
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-      'base64',
-    );
-    const token = await uploadToken({}, { name: 'pixel.png', content: png, contentType: 'text/plain' });
-    assert.equal((await info(token)).body.data.mimeType, 'image/png');
+    const token = await uploadToken({}, { name: 'pixel.png', content: PNG, contentType: 'text/plain' });
+    assert.equal((await info(token)).body.data.files[0].mimeType, 'image/png');
     const dl = await download(token);
     assert.match(dl.headers['content-type'], /^image\/png/);
   });
@@ -362,25 +567,27 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     const exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200)]); // Windows .exe header
     const up = await upload({}, { name: 'invoice.pdf', content: exe, contentType: 'application/pdf' });
     assert.equal(up.status, 200);
-    assert.equal(up.body.data.file.mimeType, 'application/x-msdownload');
+    assert.equal(up.body.data.files[0].mimeType, 'application/x-msdownload');
   });
 
   it('text formats (no magic bytes) keep the claimed type', async () => {
     const token = await uploadToken({}, { name: 'data.csv', content: 'a,b\n1,2\n', contentType: 'text/csv' });
-    assert.equal((await info(token)).body.data.mimeType, 'text/csv');
+    assert.equal((await info(token)).body.data.files[0].mimeType, 'text/csv');
   });
 
-  it('cleanup job deletes expired files and their blobs', async () => {
-    const token = await uploadToken();
-    await prisma.file.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    const { storagePath } = await prisma.file.findUniqueOrThrow({ where: { token } });
-    assert.equal(await blobExists(storagePath), true);
+  // ---------------------------------------------------------------- cleanup job
+
+  it('cleanup job deletes expired shares and all their blobs', async () => {
+    const token = await uploadToken({}, THREE_FILES);
+    await prisma.share.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const rows = await shareFiles(token);
+    for (const r of rows) assert.equal(await blobExists(r.storagePath), true);
 
     await runCleanup();
 
-    const row = await prisma.file.findUniqueOrThrow({ where: { token } });
+    const row = await prisma.share.findUniqueOrThrow({ where: { token } });
     assert.equal(row.isDeleted, true);
     assert.ok(row.deletedAt);
-    assert.equal(await blobExists(storagePath), false);
+    for (const r of rows) assert.equal(await blobExists(r.storagePath), false);
   });
 });

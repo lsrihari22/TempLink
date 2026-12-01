@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import type { FileInfoData } from '@templink/shared/types'
+import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
 import * as api from '../services/api'
 import FileDownload from './FileDownload'
 
@@ -14,17 +14,20 @@ vi.mock(import('../services/api'), async (importOriginal) => ({
 
 const TOKEN = 'a1b2c3d4e5f6a7b8c9d0'
 
+function item(id: string, originalName: string, size: number, downloadCount = 0, max = 2): FileInfoItem {
+  return { id, originalName, mimeType: 'application/octet-stream', size, downloadCount, remainingDownloads: max - downloadCount }
+}
+
 function info(overrides: Partial<FileInfoData> = {}): FileInfoData {
+  const files = overrides.files ?? [{ ...item('f1', 'report.pdf', 2048), mimeType: 'application/pdf' }]
   return {
     token: TOKEN,
-    originalName: 'report.pdf',
-    mimeType: 'application/pdf',
-    size: 2048,
+    files,
+    fileCount: files.length,
+    totalSize: files.reduce((n, f) => n + f.size, 0),
     createdAt: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    downloadCount: 0,
     maxDownloads: 2,
-    remainingDownloads: 2,
     passwordProtected: false,
     status: 'active',
     ...overrides,
@@ -48,7 +51,7 @@ describe('FileDownload', () => {
     expect(api.getInfo).not.toHaveBeenCalled()
   })
 
-  it('shows file details, countdown and a download link', async () => {
+  it('one file: details, countdown and a single download button', async () => {
     vi.mocked(api.getInfo).mockResolvedValue({ data: info() })
     renderAt(`/${TOKEN}`)
 
@@ -56,10 +59,32 @@ describe('FileDownload', () => {
     expect(screen.getByText('2.0 KB')).toBeInTheDocument() // "Size" tile
     expect(screen.getByText(/^(59m \d\ds|1h 0m)$/)).toBeInTheDocument() // "Expires in" tile
     expect(screen.getByText('2 of 2')).toBeInTheDocument() // "Downloads left" tile
-    expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute('href', `/api/file/${TOKEN}/download`)
+    expect(screen.queryByRole('list', { name: 'Files' })).not.toBeInTheDocument()
+  })
+
+  it('several files: "Download all" on top and a download button per file', async () => {
+    const files = [item('f1', 'notes.txt', 10), item('f2', 'photo.png', 20, 2), item('f3', 'data.csv', 30, 1)]
+    vi.mocked(api.getInfo).mockResolvedValue({ data: info({ files }) })
+    renderAt(`/${TOKEN}`)
+
+    expect(await screen.findByRole('heading', { name: '3 files' })).toBeInTheDocument()
+    expect(screen.getByText('Someone shared 3 files with you')).toBeInTheDocument()
+    expect(screen.getByText('60 B')).toBeInTheDocument() // total size
+    expect(screen.getByRole('link', { name: 'Download all (.zip)' })).toHaveAttribute('href', `/api/file/${TOKEN}/download`)
+    expect(screen.getByText(/only the files that still have downloads left/)).toBeInTheDocument()
+
+    const rows = within(screen.getByRole('list', { name: 'Files' })).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    expect(screen.getByRole('link', { name: 'Download notes.txt' })).toHaveAttribute(
       'href',
-      `/api/file/${TOKEN}/download`,
+      `/api/file/${TOKEN}/files/f1/download`,
     )
+    expect(within(rows[0]).getByText(/2 of 2 downloads left/)).toBeInTheDocument()
+    expect(within(rows[2]).getByText(/1 of 2 downloads left/)).toBeInTheDocument()
+    // photo.png is used up: no link, just a label.
+    expect(screen.queryByRole('link', { name: 'Download photo.png' })).not.toBeInTheDocument()
+    expect(within(rows[1]).getByText('Used up')).toBeInTheDocument()
   })
 
   it('explains expired links', async () => {
@@ -72,17 +97,16 @@ describe('FileDownload', () => {
 
   it('offers a retry when the server could not be reached', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.getInfo)
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce({ data: info() })
+    vi.mocked(api.getInfo).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: info() })
     renderAt(`/${TOKEN}`)
     await user.click(await screen.findByRole('button', { name: 'Retry' }))
     expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
   })
 
-  it('asks for the password, handles a wrong one, then unlocks with a ticket', async () => {
+  it('asks for the password, handles a wrong one, then unlocks every file with a ticket', async () => {
     const user = userEvent.setup()
-    const locked = info({ passwordProtected: true, originalName: null, size: null, mimeType: null })
+    const files = [item('f1', 'notes.txt', 10), item('f2', 'data.csv', 30)]
+    const locked = info({ passwordProtected: true, files: [], fileCount: 2, totalSize: null })
     vi.mocked(api.getInfo).mockResolvedValue({ data: locked })
     vi.mocked(api.unlock)
       .mockResolvedValueOnce({ error: { code: 'INVALID_PASSWORD', message: 'Incorrect password' } })
@@ -90,13 +114,14 @@ describe('FileDownload', () => {
         data: {
           ticket: 'TICKET.SIG',
           ticketExpiresAt: new Date(Date.now() + 300_000).toISOString(),
-          file: info({ passwordProtected: true }),
+          share: info({ passwordProtected: true, files }),
         },
       })
     renderAt(`/${TOKEN}`)
 
     expect(await screen.findByRole('heading', { name: 'Password required' })).toBeInTheDocument()
-    expect(screen.queryByText('report.pdf')).not.toBeInTheDocument() // name hidden while locked
+    expect(screen.getByText('Protected · 2 files')).toBeInTheDocument()
+    expect(screen.queryByText('notes.txt')).not.toBeInTheDocument() // names hidden while locked
 
     await user.type(screen.getByLabelText('Password'), 'wrong-pass')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
@@ -106,12 +131,23 @@ describe('FileDownload', () => {
     await user.type(screen.getByLabelText('Password'), 'secret123')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
-    expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute(
+    expect(await screen.findByRole('heading', { name: '2 files' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download all (.zip)' })).toHaveAttribute(
       'href',
       `/api/file/${TOKEN}/download?ticket=TICKET.SIG`,
     )
+    expect(screen.getByRole('link', { name: 'Download data.csv' })).toHaveAttribute(
+      'href',
+      `/api/file/${TOKEN}/files/f2/download?ticket=TICKET.SIG`,
+    )
     expect(screen.getByText(/Unlocked for 4m/)).toBeInTheDocument()
     expect(api.unlock).toHaveBeenLastCalledWith(TOKEN, 'secret123')
+
+    // After a download, the page refreshes /info WITH the ticket (so the details stay visible).
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await user.click(screen.getByRole('link', { name: 'Download data.csv' }))
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(api.getInfo).toHaveBeenLastCalledWith(TOKEN, 'TICKET.SIG')
+    vi.useRealTimers()
   })
 })

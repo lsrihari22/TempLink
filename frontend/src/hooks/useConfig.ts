@@ -5,6 +5,8 @@ import { getConfig } from '../services/api'
 // Used until /api/config answers (or if it fails). The server stays the source of truth.
 export const FALLBACK_CONFIG: PublicConfig = {
   maxFileSizeBytes: 50 * 1024 * 1024,
+  maxFiles: 10,
+  maxTotalSizeBytes: 100 * 1024 * 1024,
   defaultExpiryHours: 24,
   maxExpiryHours: 24 * 7,
   defaultMaxDownloads: 1,

@@ -8,6 +8,8 @@ router.get('/config', (_req, res) => {
   res.status(200).json({
     data: {
       maxFileSizeBytes: env.MAX_FILE_SIZE_BYTES,
+      maxFiles: env.MAX_FILES,
+      maxTotalSizeBytes: env.MAX_TOTAL_SIZE_BYTES,
       defaultExpiryHours: env.DEFAULT_EXPIRY_HOURS,
       maxExpiryHours: env.MAX_EXPIRY_HOURS,
       defaultMaxDownloads: env.DEFAULT_MAX_DOWNLOADS,

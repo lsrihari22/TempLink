@@ -9,6 +9,7 @@ import ThemeToggle from './components/ThemeToggle'
 import Card from './components/ui/Card'
 import { buttonClasses } from './components/ui/styles'
 import type { UploadData } from '@templink/shared/types'
+import { normalizeUpload } from './utils/share'
 
 const STORAGE_KEY = 'templink:lastUpload'
 
@@ -16,7 +17,8 @@ function loadLastUpload(): UploadData | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as UploadData
+    const parsed = normalizeUpload(JSON.parse(raw)) // also converts entries saved by older versions
+    if (!parsed) return null
     // Forget links that have already expired.
     if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
       localStorage.removeItem(STORAGE_KEY)
@@ -30,8 +32,8 @@ function loadLastUpload(): UploadData | null {
 
 const App = () => {
   const [lastUpload, setLastUpload] = useState<UploadData | null>(loadLastUpload)
-  // The File object itself can't go into localStorage; it only lives until a refresh (for the preview).
-  const [lastFile, setLastFile] = useState<File | null>(null)
+  // File objects can't go into localStorage; they only live until a refresh (for the previews).
+  const [lastFiles, setLastFiles] = useState<File[]>([])
   // Token of an upload made in this visit: its share panel scrolls into view once.
   const [freshToken, setFreshToken] = useState<string | null>(null)
   const [deletedName, setDeletedName] = useState<string | null>(null)
@@ -42,7 +44,7 @@ const App = () => {
   useEffect(() => {
     if (location.pathname === '/' && prevPath.current !== '/') {
       setLastUpload(null)
-      setLastFile(null)
+      setLastFiles([])
       setDeletedName(null)
     }
     prevPath.current = location.pathname
@@ -80,10 +82,10 @@ const App = () => {
             element={
               <div className="space-y-6">
                 <FileUpload
-                  onSuccess={(data, file) => {
+                  onSuccess={(data, files) => {
                     setDeletedName(null)
                     setLastUpload(data)
-                    setLastFile(file)
+                    setLastFiles(files)
                     setFreshToken(data.token)
                   }}
                 />
@@ -100,11 +102,11 @@ const App = () => {
                 <LinkManager
                   key={lastUpload?.token ?? 'none'}
                   upload={lastUpload}
-                  file={lastFile}
+                  files={lastFiles}
                   scrollIntoViewOnMount={lastUpload !== null && lastUpload.token === freshToken}
                   onDeleted={(name) => {
                     setLastUpload(null)
-                    setLastFile(null)
+                    setLastFiles([])
                     setDeletedName(name)
                   }}
                 />

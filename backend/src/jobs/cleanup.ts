@@ -1,4 +1,3 @@
-import type { File as FileModel } from '@prisma/client';
 import { prisma } from '../database/client.js';
 import { storageService } from '../services/storageService.js';
 import { env } from '../env.js';
@@ -22,6 +21,9 @@ type CleanupStats = {
   tmpSwept: number;
   errors: number;
 };
+
+/** What the cleanup needs to know about a share: its token and where its files' bytes are. */
+type ShareBlobs = { token: string; storagePaths: string[] };
 
 const defaultOptions: CleanupOptions = {
   intervalMs: env.CLEANUP_INTERVAL_MS,
@@ -63,6 +65,9 @@ export async function stopCleanup() {
   }
 }
 
+const withPaths = (rows: { token: string; files: { storagePath: string }[] }[]): ShareBlobs[] =>
+  rows.map((r) => ({ token: r.token, storagePaths: r.files.map((f) => f.storagePath) }));
+
 export async function runOnce(): Promise<CleanupStats> {
   const stats: CleanupStats = {
     scannedExpired: 0,
@@ -80,54 +85,59 @@ export async function runOnce(): Promise<CleanupStats> {
 
   try {
     const now = new Date();
-    // Never touch a file whose download started recently: its stream may still be open.
+    // Never touch a share whose download started recently: its stream may still be open.
     const graceCutoff = new Date(Date.now() - opts.downloadGraceMinutes * 60_000);
     const purgeBefore = new Date(Date.now() - opts.purgeAfterHours * 3_600_000);
+    const notDownloadingNow = { OR: [{ lastDownloadAt: null }, { lastDownloadAt: { lt: graceCutoff } }] };
 
-    // 1) Expired files
+    // 1) Expired shares
     while (true) {
-      const rows = await prisma.file.findMany({
-        where: {
-          isDeleted: false,
-          expiresAt: { lte: now },
-          OR: [{ lastDownloadAt: null }, { lastDownloadAt: { lt: graceCutoff } }],
-        },
+      const rows = await prisma.share.findMany({
+        where: { isDeleted: false, expiresAt: { lte: now }, ...notDownloadingNow },
+        select: { token: true, files: { select: { storagePath: true } } },
         take: opts.batchSize,
         orderBy: { expiresAt: 'asc' },
       });
       if (!rows.length) break;
       stats.scannedExpired += rows.length;
-      const ok = await processBatch(rows, stats, 'mark');
+      const ok = await processBatch(withPaths(rows), stats, 'mark');
       if (rows.length < opts.batchSize || ok === 0) break; // ok === 0: nothing progressed, avoid spinning
     }
 
-    // 2) Files whose download limit is used up (the download route normally removes these itself)
+    // 2) Shares where EVERY file has used up its downloads (the download route normally retires these itself)
     while (true) {
-      const rows = await prisma.$queryRaw<FileModel[]>`
-        SELECT * FROM "files"
-        WHERE NOT "isDeleted"
-          AND "downloadCount" >= "maxDownloads"
-          AND ("lastDownloadAt" IS NULL OR "lastDownloadAt" < ${graceCutoff})
-        ORDER BY "createdAt" ASC
+      const tokens = await prisma.$queryRaw<{ token: string }[]>`
+        SELECT s."token" FROM "shares" s
+        WHERE NOT s."isDeleted"
+          AND NOT EXISTS (
+            SELECT 1 FROM "share_files" f WHERE f."shareId" = s."id" AND f."downloadCount" < s."maxDownloads"
+          )
+          AND (s."lastDownloadAt" IS NULL OR s."lastDownloadAt" < ${graceCutoff})
+        ORDER BY s."createdAt" ASC
         LIMIT ${opts.batchSize}
       `;
-      if (!rows.length) break;
+      if (!tokens.length) break;
+      const rows = await prisma.share.findMany({
+        where: { token: { in: tokens.map((t) => t.token) } },
+        select: { token: true, files: { select: { storagePath: true } } },
+      });
       stats.scannedExhausted += rows.length;
-      const ok = await processBatch(rows, stats, 'mark');
-      if (rows.length < opts.batchSize || ok === 0) break;
+      const ok = await processBatch(withPaths(rows), stats, 'mark');
+      if (tokens.length < opts.batchSize || ok === 0) break;
     }
 
-    // 3) Purge old tombstone rows (optional)
+    // 3) Purge old tombstone rows (optional); their files rows go too (ON DELETE CASCADE)
     if (!opts.softDeleteOnly) {
       while (true) {
-        const rows = await prisma.file.findMany({
+        const rows = await prisma.share.findMany({
           where: { isDeleted: true, deletedAt: { lte: purgeBefore } },
+          select: { token: true, files: { select: { storagePath: true } } },
           take: opts.batchSize,
           orderBy: { deletedAt: 'asc' },
         });
         if (!rows.length) break;
         stats.scannedPurge += rows.length;
-        const ok = await processBatch(rows, stats, 'purge');
+        const ok = await processBatch(withPaths(rows), stats, 'purge');
         if (rows.length < opts.batchSize || ok === 0) break;
       }
     }
@@ -148,28 +158,26 @@ export async function runOnce(): Promise<CleanupStats> {
   return stats;
 }
 
-/** Returns how many rows were processed successfully. */
-async function processBatch(rows: FileModel[], stats: CleanupStats, action: 'mark' | 'purge'): Promise<number> {
+/** Deletes every blob of each share, then marks or purges the row. Returns how many shares succeeded. */
+async function processBatch(shares: ShareBlobs[], stats: CleanupStats, action: 'mark' | 'purge'): Promise<number> {
   let succeeded = 0;
-  for (const row of rows) {
+  for (const share of shares) {
     try {
-      await storageService.delete(row.storagePath); // ENOENT is already treated as success
-      stats.blobDeleted += 1;
-
+      for (const storagePath of share.storagePaths) {
+        await storageService.delete(storagePath); // ENOENT is already treated as success
+        stats.blobDeleted += 1;
+      }
       if (action === 'purge') {
-        await prisma.file.delete({ where: { token: row.token } });
+        await prisma.share.delete({ where: { token: share.token } });
         stats.purged += 1;
       } else {
-        await prisma.file.update({
-          where: { token: row.token },
-          data: { isDeleted: true, deletedAt: new Date() },
-        });
+        await prisma.share.update({ where: { token: share.token }, data: { isDeleted: true, deletedAt: new Date() } });
         stats.markedDeleted += 1;
       }
       succeeded += 1;
     } catch (err) {
       stats.errors += 1;
-      console.error('cleanup item error:', { token: row.token, err });
+      console.error('cleanup item error:', { token: share.token, err });
     }
   }
   return succeeded;

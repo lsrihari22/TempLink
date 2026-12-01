@@ -66,7 +66,9 @@ export const env = {
   CORS_ORIGINS: toListSet(process.env.CORS_ORIGINS),
 
   // Upload limits
-  MAX_FILE_SIZE_BYTES: toInt(process.env.MAX_FILE_SIZE_MB, 50) * 1024 * 1024,
+  MAX_FILE_SIZE_BYTES: toInt(process.env.MAX_FILE_SIZE_MB, 50) * 1024 * 1024, // per file
+  MAX_FILES: toInt(process.env.MAX_FILES, 10), // files per share
+  MAX_TOTAL_SIZE_BYTES: toInt(process.env.MAX_TOTAL_SIZE_MB, 100) * 1024 * 1024, // all files of one upload together
   ALLOWED_MIME_SET: toListSet(process.env.ALLOWED_MIME),
   ALLOWED_EXT_SET: toListSet(process.env.ALLOWED_EXTS),
 

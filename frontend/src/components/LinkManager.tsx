@@ -8,6 +8,7 @@ import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
 import { scrollIntoViewGently } from '../utils/scroll'
 import { useNow } from '../hooks/useNow'
+import { localFileFor, shareTitle } from '../utils/share'
 import QrCode from './QrCode'
 import FilePreview from './FilePreview'
 import Button from './ui/Button'
@@ -16,15 +17,15 @@ import { buttonClasses, hintClasses, labelClasses } from './ui/styles'
 
 type LinkManagerProps = {
   upload: UploadData | null
-  /** The uploaded File, if still in memory (right after upload) – enables an image thumbnail. */
-  file?: File | null
+  /** The uploaded Files, if still in memory (right after upload) – enable image thumbnails. */
+  files?: File[]
   /** Scroll the panel into view when it appears (after a fresh upload, not after a page refresh). */
   scrollIntoViewOnMount?: boolean
   /** Called after the uploader deleted the file (with its name, for the confirmation message). */
   onDeleted?: (originalName: string) => void
 }
 
-export default function LinkManager({ upload, file = null, scrollIntoViewOnMount = false, onDeleted }: LinkManagerProps) {
+export default function LinkManager({ upload, files: localFiles = [], scrollIntoViewOnMount = false, onDeleted }: LinkManagerProps) {
   const now = useNow(1000)
   const cardRef = useRef<HTMLElement>(null)
   const qrPanelRef = useRef<HTMLDivElement>(null)
@@ -53,18 +54,28 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
   }
 
   const expiresMs = new Date(upload.expiresAt).getTime()
+  const title = shareTitle(upload.files)
+  const first = upload.files[0]
+  const multiple = upload.files.length > 1
 
   return (
     <Card ref={cardRef} className="scroll-mt-6 space-y-6" aria-label="Share your file">
       <div className="flex items-start gap-4">
-        <FilePreview file={file} name={upload.file.originalName} mimeType={upload.file.mimeType} size="lg" />
+        <div className="relative shrink-0">
+          <FilePreview file={localFileFor(localFiles, first)} name={first.originalName} mimeType={first.mimeType} size="lg" />
+          {multiple && (
+            <span className="absolute -bottom-1.5 -right-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white ring-2 ring-surface">
+              {upload.files.length}
+            </span>
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
             <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Your link is ready
           </p>
-          <h2 className="mt-0.5 truncate text-lg font-semibold text-fg" title={upload.file.originalName}>
-            {upload.file.originalName}
+          <h2 className="mt-0.5 truncate text-lg font-semibold text-fg" title={title}>
+            {title}
           </h2>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Badge icon={Clock} tone="accent" title={`Expires ${formatDate(upload.expiresAt)}`}>
@@ -72,12 +83,27 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
             </Badge>
             <Badge icon={Download}>
               {upload.maxDownloads} download{upload.maxDownloads === 1 ? '' : 's'}
+              {multiple ? ' per file' : ''}
             </Badge>
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
-            <span className="text-xs text-fg-muted">{formatBytes(upload.file.size)}</span>
+            <span className="text-xs text-fg-muted">{formatBytes(upload.totalSize)}</span>
           </div>
         </div>
       </div>
+
+      {multiple && (
+        <ul className="divide-y divide-line rounded-xl ring-1 ring-inset ring-line" aria-label="Files in this link">
+          {upload.files.map((f) => (
+            <li key={f.id} className="flex items-center gap-3 px-3 py-2">
+              <FilePreview file={localFileFor(localFiles, f)} name={f.originalName} mimeType={f.mimeType} />
+              <span className="min-w-0 flex-1 truncate text-sm text-fg" title={f.originalName}>
+                {f.originalName}
+              </span>
+              <span className="shrink-0 text-xs text-fg-muted">{formatBytes(f.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {upload.passwordProtected && (
         <p className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
@@ -120,7 +146,7 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
         )}
 
         {directDownload && (
-          <LinkRow label="Direct download" value={directDownload}>
+          <LinkRow label={multiple ? 'Direct download (zip of all files)' : 'Direct download'} value={directDownload}>
             <CopyButton value={directDownload} what="direct download link" />
           </LinkRow>
         )}
@@ -136,7 +162,7 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
           <DeleteSection
             token={upload.token}
             deleteKey={upload.deleteKey}
-            onDeleted={() => onDeleted?.(upload.file.originalName)}
+            onDeleted={() => onDeleted?.(title)}
           />
         )}
       </div>
@@ -179,14 +205,13 @@ function CopyButton({ value, what }: { value: string; what: string }) {
   }
 
   return (
-    <Button variant="secondary" size="sm" onClick={copy}>
+    <Button variant="secondary" size="sm" onClick={copy} aria-label={`${copied ? "Copied" : "Copy"} ${what}`}>
       {copied ? (
         <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       ) : (
         <Copy className="h-4 w-4" aria-hidden="true" />
       )}
       {copied ? 'Copied' : 'Copy'}
-      <span className="sr-only"> {what}</span>
     </Button>
   )
 }

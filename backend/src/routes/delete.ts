@@ -24,7 +24,9 @@ router.delete('/file/:token', validateTokenParam, async (req: Request, res: Resp
   // Kill the link first; the bytes go next. If removing the bytes fails, the link is still dead and
   // the cleanup job's purge step deletes the blob again later.
   await markDeleted(token);
-  await storageService.delete(record.storageKey).catch((e) => console.error('blob delete failed:', e));
+  for (const f of record.files) {
+    await storageService.delete(f.storageKey).catch((e) => console.error('blob delete failed:', e));
+  }
 
   return res.status(200).json({ data: { token, deleted: true } });
 });
