@@ -193,8 +193,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     <Card>
       <form className="space-y-6" onSubmit={handleSubmit}>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Share a file</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">Share a file</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             Up to {formatBytes(config.maxFileSizeBytes)} · the link expires automatically.
           </p>
         </div>
@@ -237,7 +237,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
               />
               <button
                 type="button"
-                className="absolute inset-y-0 right-0 flex items-center rounded-r-lg px-3 text-slate-400 hover:text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+                className="absolute inset-y-0 right-0 flex items-center rounded-r-lg px-3 text-fg-muted hover:text-fg-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 aria-pressed={showPassword}
@@ -284,7 +284,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
           )}
         </div>
 
-        <div className="space-y-4 border-t border-slate-100 pt-6">
+        <div className="space-y-4 border-t border-line pt-6">
           {/* Only while uploading; afterwards the success message says it all. */}
           {loading && <UploadProgress progress={progress} status="loading" />}
           <div className="flex flex-wrap items-center gap-3">
@@ -314,16 +314,16 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
 function StatusMessage({ state }: { state: UploadState }) {
   switch (state.status) {
     case 'cancelled':
-      return <p className="text-sm text-slate-500">Upload cancelled.</p>
+      return <p className="text-sm text-fg-muted">Upload cancelled.</p>
     case 'error':
       return (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-200" role="alert">
+        <p className="rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-200 dark:ring-red-500/30" role="alert">
           {errorMessage(state.error)}
         </p>
       )
     case 'success':
       return (
-        <p className="flex items-center gap-2 text-sm font-medium text-emerald-700" role="status">
+        <p className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-300" role="status">
           <CircleCheck className="h-4 w-4" aria-hidden="true" />
           Upload complete! Share the link below.
         </p>
@@ -344,7 +344,7 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
         'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ' +
         (selected
           ? 'bg-brand-600 text-white shadow-sm'
-          : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50')
+          : 'bg-surface text-fg-soft ring-1 ring-inset ring-line-strong hover:bg-surface-muted')
       }
     >
       {children}
@@ -373,17 +373,17 @@ function DropArea({ file, onFile, maxBytes }: DropAreaProps) {
         <div
           className={
             'flex items-center gap-4 rounded-xl p-3 ring-1 ring-inset ' +
-            (tooBig ? 'bg-red-50 ring-red-200' : 'bg-slate-50 ring-slate-200')
+            (tooBig ? 'bg-red-50 dark:bg-red-500/10 ring-red-200 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
           }
         >
           <FilePreview file={file} name={file.name} size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-slate-900" title={file.name}>
+            <p className="truncate text-sm font-medium text-fg" title={file.name}>
               {file.name}
             </p>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-fg-muted">
               {formatBytes(file.size)}
-              {tooBig && <span className="font-medium text-red-600"> · too large (max {formatBytes(maxBytes)})</span>}
+              {tooBig && <span className="font-medium text-red-600 dark:text-red-400"> · too large (max {formatBytes(maxBytes)})</span>}
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={open}>
@@ -398,23 +398,23 @@ function DropArea({ file, onFile, maxBytes }: DropAreaProps) {
           {...getRootProps({
             className:
               'group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ' +
-              (isDragActive ? 'border-brand-500 bg-brand-50' : 'border-slate-300 hover:border-brand-400 hover:bg-brand-50/40'),
+              (isDragActive ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-line-strong hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-500/5'),
           })}
         >
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 text-brand-600 ring-8 ring-brand-50">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-100 dark:bg-brand-500/20 text-brand-600 dark:text-brand-400 ring-8 ring-brand-50 dark:ring-brand-500/10">
             <CloudUpload className="h-6 w-6" aria-hidden="true" />
           </span>
           <div>
-            <p className="text-sm font-medium text-slate-900">
+            <p className="text-sm font-medium text-fg">
               {isDragActive ? (
                 'Drop the file here'
               ) : (
                 <>
-                  Drag & drop a file, or <span className="text-brand-600 group-hover:underline">browse</span>
+                  Drag & drop a file, or <span className="text-brand-600 dark:text-brand-400 group-hover:underline">browse</span>
                 </>
               )}
             </p>
-            <p className="mt-1 text-xs text-slate-500">Any file type · up to {formatBytes(maxBytes)}</p>
+            <p className="mt-1 text-xs text-fg-muted">Any file type · up to {formatBytes(maxBytes)}</p>
           </div>
         </div>
       )}

@@ -19,8 +19,8 @@ export default function Logo() {
   return (
     <span className="inline-flex items-center gap-2.5">
       <LogoMark />
-      <span className="text-xl font-bold tracking-tight text-slate-900">
-        Temp<span className="text-brand-600">Link</span>
+      <span className="text-xl font-bold tracking-tight text-fg">
+        Temp<span className="text-brand-600 dark:text-brand-400">Link</span>
       </span>
     </span>
   )

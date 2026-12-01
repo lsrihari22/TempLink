@@ -3,16 +3,41 @@
 @tailwind utilities;
 
 @layer base {
+  /* Theme tokens as "R G B" triplets (see tailwind.config.js). Light values first… */
   :root {
-    color-scheme: light;
+    --canvas: 248 250 252; /* slate-50 */
+    --surface: 255 255 255; /* white */
+    --surface-muted: 248 250 252; /* slate-50 */
+    --fg: 15 23 42; /* slate-900 */
+    --fg-soft: 51 65 85; /* slate-700 */
+    --fg-muted: 100 116 139; /* slate-500 */
+    --line: 226 232 240; /* slate-200 */
+    --line-strong: 203 213 225; /* slate-300 */
+    --hover: 241 245 249; /* slate-100 */
+    --glow: 219 234 254; /* brand-100: soft glow at the top of the page */
+    color-scheme: light; /* native controls (date picker, scrollbars) in light style */
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
 
+  /* …and the dark theme overrides them. Everything using the tokens switches automatically. */
+  .dark {
+    --canvas: 2 6 23; /* slate-950 */
+    --surface: 15 23 42; /* slate-900 */
+    --surface-muted: 24 33 51; /* between slate-900 and 800 */
+    --fg: 241 245 249; /* slate-100 */
+    --fg-soft: 203 213 225; /* slate-300 */
+    --fg-muted: 148 163 184; /* slate-400 */
+    --line: 44 56 75; /* subtle borders on dark */
+    --line-strong: 71 85 105; /* slate-600 */
+    --hover: 30 41 59; /* slate-800 */
+    --glow: 30 58 138; /* brand-900 */
+    color-scheme: dark;
+  }
+
   body {
-    @apply min-h-screen bg-slate-50 font-sans text-slate-900;
-    /* Soft brand-tinted glow at the top of the page. */
-    background-image: radial-gradient(60rem 30rem at 50% -10rem, theme('colors.brand.100'), transparent);
+    @apply min-h-screen bg-canvas font-sans text-fg;
+    background-image: radial-gradient(60rem 30rem at 50% -10rem, rgb(var(--glow) / 0.6), transparent);
     background-repeat: no-repeat;
   }
 

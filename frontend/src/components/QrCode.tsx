@@ -34,7 +34,7 @@ export default function QrCode({ value, size = 176, onLoad }: QrCodeProps) {
       height={size}
       alt="QR code for the share link"
       onLoad={onLoad}
-      className="rounded-lg bg-white p-2 shadow-sm ring-1 ring-slate-200"
+      className="rounded-lg bg-white p-2 shadow-sm ring-1 ring-line"
     />
   )
 }

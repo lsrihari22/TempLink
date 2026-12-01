@@ -6,6 +6,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Share a file with a link that expires." />
     <title>TempLink - temporary file sharing</title>
+    <script>
+      // Apply the theme BEFORE the page is drawn, so dark-mode users never see a white flash.
+      // Dark is the default; only an explicit "light" choice (saved by the toggle) turns it off.
+      // Keep in sync with src/hooks/useTheme.ts.
+      try {
+        if (localStorage.getItem('templink:theme') !== 'light') document.documentElement.classList.add('dark')
+      } catch {
+        document.documentElement.classList.add('dark')
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

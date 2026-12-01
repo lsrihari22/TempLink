@@ -100,8 +100,8 @@ export default function FileDownload() {
 
   if (info.status === 'loading') {
     return (
-      <Card className="mx-auto flex max-w-xl items-center justify-center gap-3 text-sm text-slate-500">
-        <LoaderCircle className="h-5 w-5 animate-spin text-brand-600" aria-hidden="true" />
+      <Card className="mx-auto flex max-w-xl items-center justify-center gap-3 text-sm text-fg-muted">
+        <LoaderCircle className="h-5 w-5 animate-spin text-brand-600 dark:text-brand-400" aria-hidden="true" />
         Loading file details…
       </Card>
     )
@@ -142,16 +142,16 @@ export default function FileDownload() {
         <div className="flex items-start gap-4">
           <FilePreview locked size="lg" />
           <div>
-            <p className="text-sm font-medium text-brand-600">Protected file</p>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Password required</h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Protected file</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">Password required</h1>
+            <p className="mt-1 text-sm text-fg-muted">
               Enter the password the sender gave you. {info.data.remainingDownloads} of {info.data.maxDownloads} downloads
               left · expires in {timeLeft}.
             </p>
           </div>
         </div>
         {unlocked && (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+          <p className="rounded-lg bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
             Your unlock expired. Enter the password again.
           </p>
         )}
@@ -172,7 +172,7 @@ export default function FileDownload() {
             </Button>
           </div>
           {unlockError && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {errorMessage(unlockError)}
             </p>
           )}
@@ -188,8 +188,8 @@ export default function FileDownload() {
       <div className="flex items-start gap-4">
         <FilePreview name={details.originalName} mimeType={details.mimeType} size="lg" />
         <div className="min-w-0">
-          <p className="text-sm font-medium text-brand-600">Someone shared a file with you</p>
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-900" title={details.originalName ?? ''}>
+          <p className="text-sm font-medium text-brand-600 dark:text-brand-400">Someone shared a file with you</p>
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-fg" title={details.originalName ?? ''}>
             {details.originalName}
           </h1>
         </div>
@@ -212,15 +212,15 @@ export default function FileDownload() {
           Download file
         </a>
         {ticketValid && (
-          <p className="text-center text-xs text-slate-500">
+          <p className="text-center text-xs text-fg-muted">
             Unlocked for {formatTimeLeft(unlocked.expiresAt - now)}, then the password is needed again.
           </p>
         )}
       </div>
 
-      <p className="border-t border-slate-100 pt-5 text-center text-sm text-slate-500">
+      <p className="border-t border-line pt-5 text-center text-sm text-fg-muted">
         Want to share something yourself?{' '}
-        <Link className="font-medium text-brand-600 hover:underline" to="/">
+        <Link className="font-medium text-brand-600 dark:text-brand-400 hover:underline" to="/">
           Upload a file
         </Link>
       </p>
@@ -230,9 +230,9 @@ export default function FileDownload() {
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl bg-slate-50 px-3 py-3 ring-1 ring-inset ring-slate-200" title={hint}>
-      <dt className="text-xs font-medium text-slate-500">{label}</dt>
-      <dd className="mt-1 truncate text-sm font-semibold tabular-nums text-slate-900">{value}</dd>
+    <div className="rounded-xl bg-surface-muted px-3 py-3 ring-1 ring-inset ring-line" title={hint}>
+      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
+      <dd className="mt-1 truncate text-sm font-semibold tabular-nums text-fg">{value}</dd>
     </div>
   )
 }
@@ -248,14 +248,14 @@ function StatusCard({
   title: string
   children: ReactNode
 }) {
-  const iconColors = tone === 'red' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-500'
+  const iconColors = tone === 'red' ? 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-hover text-fg-muted'
   return (
     <Card className="mx-auto max-w-xl text-center">
       <span className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${iconColors}`}>
         <Icon className="h-6 w-6" aria-hidden="true" />
       </span>
-      <h1 className="mt-4 text-lg font-semibold text-slate-900">{title}</h1>
-      <div className="mt-1 text-sm text-slate-500">{children}</div>
+      <h1 className="mt-4 text-lg font-semibold text-fg">{title}</h1>
+      <div className="mt-1 text-sm text-fg-muted">{children}</div>
       <Link to="/" className={buttonClasses('ghost', 'sm', 'mt-4')}>
         Upload a file
       </Link>

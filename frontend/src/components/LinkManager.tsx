@@ -45,7 +45,7 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
 
   if (!upload) {
     return (
-      <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-6 py-6 text-sm text-slate-500">
+      <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong px-6 py-6 text-sm text-fg-muted">
         <Link2 className="h-4 w-4" aria-hidden="true" />
         Upload a file to see shareable links here.
       </div>
@@ -59,11 +59,11 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
       <div className="flex items-start gap-4">
         <FilePreview file={file} name={upload.file.originalName} mimeType={upload.file.mimeType} size="lg" />
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
             <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Your link is ready
           </p>
-          <h2 className="mt-0.5 truncate text-lg font-semibold text-slate-900" title={upload.file.originalName}>
+          <h2 className="mt-0.5 truncate text-lg font-semibold text-fg" title={upload.file.originalName}>
             {upload.file.originalName}
           </h2>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -74,13 +74,13 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
               {upload.maxDownloads} download{upload.maxDownloads === 1 ? '' : 's'}
             </Badge>
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
-            <span className="text-xs text-slate-500">{formatBytes(upload.file.size)}</span>
+            <span className="text-xs text-fg-muted">{formatBytes(upload.file.size)}</span>
           </div>
         </div>
       </div>
 
       {upload.passwordProtected && (
-        <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+        <p className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-200 dark:ring-amber-500/30">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           Password protected: share the password separately, not in the same message as the link.
         </p>
@@ -105,13 +105,13 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
           <div
             id="qr-panel"
             ref={qrPanelRef}
-            className="flex scroll-mb-6 flex-col items-center gap-2 rounded-xl bg-slate-50 p-5 text-center ring-1 ring-inset ring-slate-200"
+            className="flex scroll-mb-6 flex-col items-center gap-2 rounded-xl bg-surface-muted p-5 text-center ring-1 ring-inset ring-line"
           >
             {/* Scroll once the QR image has actually rendered, so the whole panel ends up visible. */}
             <QrCode value={shareUrl} onLoad={() => scrollIntoViewGently(qrPanelRef.current)} />
-            <p className="text-xs text-slate-500">Scan to open the link on a phone.</p>
+            <p className="text-xs text-fg-muted">Scan to open the link on a phone.</p>
             {isLocalhost() && (
-              <p className="max-w-sm text-xs text-amber-700">
+              <p className="max-w-sm text-xs text-amber-700 dark:text-amber-300">
                 This link uses “localhost”, which only works on this computer. Phones can scan it once TempLink runs on a
                 real address (deployed, or opened via this PC’s network IP).
               </p>
@@ -126,7 +126,7 @@ export default function LinkManager({ upload, file = null, scrollIntoViewOnMount
         )}
       </div>
 
-      <div className="flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 border-t border-line pt-5 sm:flex-row sm:items-start sm:justify-between">
         <Link to={`/${upload.token}`} className={buttonClasses('ghost', 'sm', '-ml-3 self-start')}>
           <ExternalLink className="h-4 w-4" aria-hidden="true" />
           Open download page
@@ -152,7 +152,7 @@ function LinkRow({ label, value, children }: { label: string; value: string; chi
         <a
           href={value}
           title={value}
-          className="min-w-0 flex-1 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm text-brand-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-100"
+          className="min-w-0 flex-1 truncate rounded-lg bg-surface-muted px-3 py-2 font-mono text-sm text-brand-700 dark:text-brand-300 ring-1 ring-inset ring-line hover:bg-hover"
         >
           {value}
         </a>
@@ -181,7 +181,7 @@ function CopyButton({ value, what }: { value: string; what: string }) {
   return (
     <Button variant="secondary" size="sm" onClick={copy}>
       {copied ? (
-        <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+        <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       ) : (
         <Copy className="h-4 w-4" aria-hidden="true" />
       )}
@@ -202,7 +202,7 @@ function Badge({
   title?: string
   children: ReactNode
 }) {
-  const colors = tone === 'accent' ? 'bg-accent-50 text-accent-800 ring-accent-200' : 'bg-slate-100 text-slate-700 ring-slate-200'
+  const colors = tone === 'accent' ? 'bg-accent-50 dark:bg-accent-500/10 text-accent-800 dark:text-accent-300 ring-accent-200 dark:ring-accent-500/30' : 'bg-hover text-fg-soft ring-line'
   return (
     <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${colors}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -246,8 +246,8 @@ function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteK
   return (
     <div className="space-y-2 sm:max-w-xs sm:text-right">
       {confirming ? (
-        <div className="space-y-3 rounded-xl bg-red-50 p-3 text-left ring-1 ring-inset ring-red-200">
-          <p className="text-sm text-red-800">Delete permanently? The link stops working for everyone.</p>
+        <div className="space-y-3 rounded-xl bg-red-50 dark:bg-red-500/10 p-3 text-left ring-1 ring-inset ring-red-200 dark:ring-red-500/30">
+          <p className="text-sm text-red-800 dark:text-red-300">Delete permanently? The link stops working for everyone.</p>
           <div className="flex gap-2">
             <Button variant="danger" size="sm" loading={deleting} onClick={handleDelete}>
               {deleting ? 'Deleting…' : 'Yes, delete'}
@@ -264,7 +264,7 @@ function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteK
         </Button>
       )}
       {error && (
-        <p className="text-sm text-red-600" role="alert">
+        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
           {errorMessage(error)}
         </p>
       )}

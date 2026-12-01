@@ -5,7 +5,7 @@ const Card = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(function Card(
   return (
     <section
       ref={ref}
-      className={`rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80 sm:p-8 ${className}`}
+      className={`rounded-2xl bg-surface p-6 shadow-sm ring-1 ring-line/80 sm:p-8 ${className}`}
       {...rest}
     />
   )

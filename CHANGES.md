@@ -55,5 +55,10 @@
 - The share panel scrolls into view after an upload; the QR code is behind a Show QR button and scrolls into view once rendered (respects reduced-motion).
 - Download page: file heading, stat tiles (size / expires in / downloads left), full-width download button; clearer error and password screens.
 
+## Dark mode (follow-up)
+- Dark theme is the default; a Light/Dark toggle in the header switches it and is remembered (localStorage `templink:theme`).
+- Neutral colours are theme tokens (CSS variables: `bg-surface`, `text-fg`, `ring-line`, …) so components switch automatically; coloured tints have `dark:` variants. The QR code keeps a white background for scanning.
+- An inline script in index.html applies the theme before the app loads (no white flash).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.

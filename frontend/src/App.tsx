@@ -5,6 +5,7 @@ import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
 import Logo from './components/Logo'
+import ThemeToggle from './components/ThemeToggle'
 import Card from './components/ui/Card'
 import { buttonClasses } from './components/ui/styles'
 import type { UploadData } from '@templink/shared/types'
@@ -63,10 +64,13 @@ const App = () => {
         <Link to="/" aria-label="TempLink home" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600">
           <Logo />
         </Link>
-        <span className="hidden items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs font-medium text-slate-600 shadow-sm ring-1 ring-slate-200 sm:inline-flex">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-          Links expire automatically
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="hidden items-center gap-1.5 rounded-full bg-surface/80 px-3 py-1.5 text-xs font-medium text-fg-soft shadow-sm ring-1 ring-line sm:inline-flex">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            Links expire automatically
+          </span>
+          <ThemeToggle />
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-12 sm:px-6">
@@ -85,7 +89,7 @@ const App = () => {
                 />
                 {deletedName && (
                   <p
-                    className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200"
+                    className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-500/30"
                     role="status"
                   >
                     <CircleCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -112,7 +116,7 @@ const App = () => {
             path="*"
             element={
               <Card className="mx-auto max-w-xl text-center">
-                <h1 className="text-lg font-semibold text-slate-900">Page not found</h1>
+                <h1 className="text-lg font-semibold text-fg">Page not found</h1>
                 <Link to="/" className={buttonClasses('primary', 'md', 'mt-4')}>
                   Go to TempLink
                 </Link>
@@ -122,7 +126,7 @@ const App = () => {
         </Routes>
       </main>
 
-      <footer className="pb-8 text-center text-xs text-slate-400">
+      <footer className="pb-8 text-center text-xs text-fg-muted">
         TempLink · files are deleted when their link expires
       </footer>
     </div>

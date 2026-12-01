@@ -32,16 +32,16 @@ export default function FilePreview({ file, name, mimeType, locked = false, size
   }, [file, isImage])
 
   const box = size === 'lg' ? 'h-16 w-16' : 'h-12 w-12'
-  const base = `${box} shrink-0 overflow-hidden rounded-xl ring-1 ring-slate-200`
+  const base = `${box} shrink-0 overflow-hidden rounded-xl ring-1 ring-line`
 
   if (src) {
-    return <img src={src} alt={`Preview of ${name ?? file?.name ?? 'the file'}`} className={`${base} bg-slate-100 object-cover`} />
+    return <img src={src} alt={`Preview of ${name ?? file?.name ?? 'the file'}`} className={`${base} bg-hover object-cover`} />
   }
 
   const Icon = locked ? Lock : iconFor(type, name ?? file?.name ?? '')
   const ext = locked ? '' : extensionOf(name ?? file?.name ?? '')
   return (
-    <div className={`${base} flex flex-col items-center justify-center gap-0.5 bg-brand-50 text-brand-600`} aria-hidden="true">
+    <div className={`${base} flex flex-col items-center justify-center gap-0.5 bg-brand-50 dark:bg-brand-500/10 text-brand-600 dark:text-brand-400`} aria-hidden="true">
       <Icon className={size === 'lg' ? 'h-7 w-7' : 'h-5 w-5'} />
       {ext && <span className="max-w-full truncate px-1 text-[10px] font-semibold uppercase leading-none">{ext}</span>}
     </div>
