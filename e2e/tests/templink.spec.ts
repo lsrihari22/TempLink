@@ -213,7 +213,7 @@ test('dark mode is the default; the toggle switches to light and is remembered',
 
   await page.getByRole('button', { name: 'Switch to light mode' }).click()
   await expect(html).not.toHaveClass(/dark/)
-  expect(await pageBackground()).toBe('rgb(248, 250, 252)') // slate-50
+  expect(await pageBackground()).toBe('rgb(234, 239, 246)') // soft blue-grey (light --canvas)
 
   await page.reload()
   await expect(html).not.toHaveClass(/dark/) // choice remembered

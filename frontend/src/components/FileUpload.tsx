@@ -302,7 +302,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const uploadLabel = files.length > 1 ? `Upload ${files.length} files` : 'Upload file'
 
   return (
-    <Card>
+    <Card accent>
       {dragOver && (
         <div
           aria-hidden="true"
@@ -620,7 +620,7 @@ function DropArea({ files, names, config, totalSize, onAdd, onRename, onRemove }
     'group flex cursor-pointer items-center justify-center rounded-xl border-2 border-dashed text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ' +
     (isDragActive
       ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10'
-      : 'border-line-strong hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-500/5')
+      : 'border-line-strong bg-surface-muted/60 hover:border-brand-400 hover:bg-brand-50/60 dark:bg-transparent dark:hover:bg-brand-500/5')
 
   return (
     <div className="space-y-3">

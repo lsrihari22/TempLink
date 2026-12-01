@@ -36,6 +36,8 @@ export default {
         rise: 'rise .35s ease-out both',
         pop: 'pop .5s ease-out .15s both',
       },
+      // Card shadow comes from the theme (soft tinted lift in light mode, subtle in dark) – see index.css.
+      boxShadow: { card: 'var(--card-shadow)' },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
       },

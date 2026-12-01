@@ -5,16 +5,22 @@
 @layer base {
   /* Theme tokens as "R G B" triplets (see tailwind.config.js). Light values first… */
   :root {
-    --canvas: 248 250 252; /* slate-50 */
-    --surface: 255 255 255; /* white */
-    --surface-muted: 248 250 252; /* slate-50 */
+    /* Light theme: a soft blue-grey page instead of near-white, so white cards stand out against it
+       (less glare, more depth). */
+    --canvas: 234 239 246; /* soft blue-grey page */
+    --surface: 255 255 255; /* cards stay white */
+    --surface-muted: 244 247 251; /* tiles/rows inside cards */
     --fg: 15 23 42; /* slate-900 */
     --fg-soft: 51 65 85; /* slate-700 */
-    --fg-muted: 100 116 139; /* slate-500 */
-    --line: 226 232 240; /* slate-200 */
-    --line-strong: 203 213 225; /* slate-300 */
-    --hover: 241 245 249; /* slate-100 */
-    --glow: 219 234 254; /* brand-100: soft glow at the top of the page */
+    --fg-muted: 94 110 133; /* a touch darker than slate-500 for contrast on the tinted page */
+    --line: 219 226 236; /* card/tile borders */
+    --line-strong: 192 202 217; /* inputs, dashed drop zone */
+    --hover: 232 238 246; /* hover backgrounds */
+    --glow: 191 219 254; /* brand-200: blue glow, top left */
+    --glow-2: 254 215 170; /* orange-200: warm glow, top right (the clock in the logo) */
+    --glow-strength: 0.55;
+    /* Soft, slightly blue-tinted shadow: lifts cards off the page. */
+    --card-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 30px -12px rgb(30 64 175 / 0.18);
     color-scheme: light; /* native controls (date picker, scrollbars) in light style */
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -32,12 +38,18 @@
     --line-strong: 71 85 105; /* slate-600 */
     --hover: 30 41 59; /* slate-800 */
     --glow: 30 58 138; /* brand-900 */
+    --glow-2: 30 58 138; /* same blue: dark mode keeps a single, calm glow */
+    --glow-strength: 0.6;
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
     color-scheme: dark;
   }
 
   body {
     @apply min-h-screen bg-canvas font-sans text-fg;
-    background-image: radial-gradient(60rem 30rem at 50% -10rem, rgb(var(--glow) / 0.6), transparent);
+    /* Two soft colour glows at the top of the page (blue left, warm right) fading into the canvas. */
+    background-image:
+      radial-gradient(42rem 28rem at 15% -6rem, rgb(var(--glow) / var(--glow-strength)), transparent),
+      radial-gradient(36rem 24rem at 90% -4rem, rgb(var(--glow-2) / var(--glow-strength)), transparent);
     background-repeat: no-repeat;
   }
 

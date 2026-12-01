@@ -150,7 +150,7 @@ export default function FileDownload() {
   if (details.passwordProtected && !ticketValid) {
     const count = info.data.fileCount
     return (
-      <Card className="mx-auto max-w-xl space-y-6">
+      <Card accent className="mx-auto max-w-xl space-y-6">
         <div className="flex items-start gap-4">
           <FilePreview locked size="lg" />
           <div>
@@ -199,7 +199,7 @@ export default function FileDownload() {
   const anyLeft = files.some((f) => f.remainingDownloads > 0)
 
   return (
-    <Card className="mx-auto max-w-xl space-y-6">
+    <Card accent className="mx-auto max-w-xl space-y-6">
       <div className="flex items-start gap-4">
         {multiple ? (
           <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-line dark:bg-brand-500/10 dark:text-brand-400">
