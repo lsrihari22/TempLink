@@ -4,6 +4,10 @@ node_modules/
 **/.env.*.local
 uploads/
 dist/
+# Playwright output and the e2e run's upload folder
+e2e/test-results/
+e2e/playwright-report/
+e2e/.storage/
 build/
 *.tsbuildinfo
 .DS_Store

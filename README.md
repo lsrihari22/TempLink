@@ -9,6 +9,7 @@ Share a file with a link that expires - after a time limit, a download limit, or
 | `backend/` | Express 5 + Prisma (Postgres) API, local-disk storage, cleanup job          |
 | `frontend/`| Vite + React 19 + Tailwind UI                                               |
 | `shared/`  | API types shared with the frontend (backend mirrors them; it does not import)|
+| `e2e/`     | Playwright browser tests (own backend + frontend on ports 3100/5174)        |
 
 ## Quick start
 
@@ -72,6 +73,10 @@ Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, 
 
 ## Tests
 
+`pnpm e2e` runs the browser end-to-end tests (Playwright, Chromium): upload → share → download, password unlock,
+early delete, refresh, non-ASCII names. It starts its own servers against `TEST_DATABASE_URL`, so it never touches
+your dev servers or data. First time only: `pnpm --filter e2e exec playwright install chromium`.
+
 `pnpm test` runs every package's tests: backend (below) and frontend (Vitest + React Testing Library in jsdom:
 formatters, the `useNow` hook, and the upload, share/delete and download components with the API mocked).
 
@@ -88,4 +93,4 @@ non-ASCII filenames, and the cleanup job. The test database is **wiped before ev
   (e.g. `FOR UPDATE SKIP LOCKED`) for cleanup.
 - No virus scanning. The stored MIME type is detected from the file's bytes for binary formats (`file-type`);
   text formats (txt, csv, html…) have no signature, so the browser's claim is kept for them.
-- No browser end-to-end tests yet (API integration tests and unit tests exist; UI is untested).
+- E2E tests run in Chromium only (add Firefox/WebKit projects in `e2e/playwright.config.ts` if needed).
