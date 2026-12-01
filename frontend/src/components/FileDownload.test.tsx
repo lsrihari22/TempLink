@@ -188,7 +188,8 @@ describe('FileDownload', () => {
       'href',
       `/api/file/${TOKEN}/files/f2/download?ticket=TICKET.SIG`,
     )
-    expect(screen.getByText(/Unlocked for 4m/)).toBeInTheDocument()
+    // Ticket lasts 5 minutes: "5m 00s" if rendered within the same second, else "4m 59s".
+    expect(screen.getByText(/Unlocked for (5m 00s|4m \d\ds)/)).toBeInTheDocument()
     expect(api.unlock).toHaveBeenLastCalledWith(TOKEN, 'secret123')
 
     // After a download, the page refreshes /info WITH the ticket (so the details stay visible).
