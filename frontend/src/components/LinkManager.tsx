@@ -1,45 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { UploadData } from '@templink/shared/types'
 import { deleteFile, downloadUrl } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
-import { formatDate, formatTimeLeft } from '../utils/format'
+import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
+import { scrollIntoViewGently } from '../utils/scroll'
 import { useNow } from '../hooks/useNow'
 import QrCode from './QrCode'
+import FilePreview from './FilePreview'
+import Button from './ui/Button'
+import Card from './ui/Card'
+import { buttonClasses, hintClasses, labelClasses } from './ui/styles'
 
 type LinkManagerProps = {
   upload: UploadData | null
+  /** The uploaded File, if still in memory (right after upload) – enables an image thumbnail. */
+  file?: File | null
+  /** Scroll the panel into view when it appears (after a fresh upload, not after a page refresh). */
+  scrollIntoViewOnMount?: boolean
   /** Called after the uploader deleted the file (with its name, for the confirmation message). */
   onDeleted?: (originalName: string) => void
 }
 
-function CopyRow({ label, value, copied, onCopy }: { label: string; value: string; copied: boolean; onCopy: () => void }) {
-  return (
-    <div>
-      <div className="text-xs uppercase tracking-wide text-gray-500">{label}</div>
-      <div className="mt-1 flex flex-col gap-2 md:flex-row md:items-center">
-        <a className="break-all text-blue-600 underline" href={value}>
-          {value}
-        </a>
-        <button
-          type="button"
-          className="w-fit rounded border border-gray-300 px-2 py-1 text-sm hover:bg-gray-100"
-          onClick={onCopy}
-        >
-          Copy
-        </button>
-        {copied && <span className="text-xs text-green-600">Copied!</span>}
-      </div>
-    </div>
-  )
-}
-
-export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
-  const [copied, setCopied] = useState<string | null>(null)
-  const timer = useRef<number | undefined>(undefined)
+export default function LinkManager({ upload, file = null, scrollIntoViewOnMount = false, onDeleted }: LinkManagerProps) {
   const now = useNow(1000)
+  const cardRef = useRef<HTMLElement>(null)
+  const qrPanelRef = useRef<HTMLDivElement>(null)
+  const [showQr, setShowQr] = useState(false)
 
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (scrollIntoViewOnMount) scrollIntoViewGently(cardRef.current)
+  }, [scrollIntoViewOnMount])
 
   const shareUrl = useMemo(() => (upload ? `${window.location.origin}/${upload.token}` : ''), [upload])
 
@@ -50,84 +43,171 @@ export default function LinkManager({ upload, onDeleted }: LinkManagerProps) {
     return abs ?? new URL(downloadUrl(upload.token), window.location.origin).toString()
   }, [upload])
 
-  async function handleCopy(value: string, label: string) {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(label)
-      window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => setCopied(null), 2000)
-    } catch (error) {
-      console.error('Copy failed', error)
-      setCopied(null)
-    }
-  }
-
   if (!upload) {
     return (
-      <div className="rounded border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">
+      <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-6 py-6 text-sm text-slate-500">
+        <Link2 className="h-4 w-4" aria-hidden="true" />
         Upload a file to see shareable links here.
       </div>
     )
   }
 
+  const expiresMs = new Date(upload.expiresAt).getTime()
+
   return (
-    <div className="space-y-4 rounded border border-gray-200 bg-white p-6 shadow-sm">
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold">Share your file</h2>
-        <p className="text-sm text-gray-500">
-          {upload.file.originalName} - expires {formatDate(upload.expiresAt)}{' '}
-          <span className="font-medium text-gray-700">
-            ({timeLeftLabel(new Date(upload.expiresAt).getTime() - now)})
-          </span>
-          , up to {upload.maxDownloads} download
-          {upload.maxDownloads === 1 ? '' : 's'}.
-          {upload.passwordProtected && ' Password protected: share the password separately.'}
-        </p>
+    <Card ref={cardRef} className="scroll-mt-6 space-y-6" aria-label="Share your file">
+      <div className="flex items-start gap-4">
+        <FilePreview file={file} name={upload.file.originalName} mimeType={upload.file.mimeType} size="lg" />
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+            <CircleCheck className="h-4 w-4" aria-hidden="true" />
+            Your link is ready
+          </p>
+          <h2 className="mt-0.5 truncate text-lg font-semibold text-slate-900" title={upload.file.originalName}>
+            {upload.file.originalName}
+          </h2>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Badge icon={Clock} tone="accent" title={`Expires ${formatDate(upload.expiresAt)}`}>
+              {timeLeftLabel(expiresMs - now)}
+            </Badge>
+            <Badge icon={Download}>
+              {upload.maxDownloads} download{upload.maxDownloads === 1 ? '' : 's'}
+            </Badge>
+            {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
+            <span className="text-xs text-slate-500">{formatBytes(upload.file.size)}</span>
+          </div>
+        </div>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="text-sm text-gray-600">Recently uploaded</div>
-          <Link
-            to={`/${upload.token}`}
-            className="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            View details
-          </Link>
-        </div>
+      {upload.passwordProtected && (
+        <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          Password protected: share the password separately, not in the same message as the link.
+        </p>
+      )}
 
-        <CopyRow label="Share link" value={shareUrl} copied={copied === 'share'} onCopy={() => handleCopy(shareUrl, 'share')} />
-        <details className="text-sm">
-          <summary className="cursor-pointer text-gray-600">QR code (open the link on a phone)</summary>
-          <div className="mt-2 space-y-1">
-            <QrCode value={shareUrl} />
+      <div className="space-y-4">
+        <LinkRow label="Share link" value={shareUrl}>
+          <CopyButton value={shareUrl} what="share link" />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowQr((v) => !v)}
+            aria-expanded={showQr}
+            aria-controls="qr-panel"
+          >
+            <QrIcon className="h-4 w-4" aria-hidden="true" />
+            {showQr ? 'Hide QR' : 'Show QR'}
+          </Button>
+        </LinkRow>
+
+        {showQr && (
+          <div
+            id="qr-panel"
+            ref={qrPanelRef}
+            className="flex scroll-mb-6 flex-col items-center gap-2 rounded-xl bg-slate-50 p-5 text-center ring-1 ring-inset ring-slate-200"
+          >
+            {/* Scroll once the QR image has actually rendered, so the whole panel ends up visible. */}
+            <QrCode value={shareUrl} onLoad={() => scrollIntoViewGently(qrPanelRef.current)} />
+            <p className="text-xs text-slate-500">Scan to open the link on a phone.</p>
             {isLocalhost() && (
-              <p className="text-xs text-amber-600">
-                This link uses "localhost", which only works on this computer. Phones can scan it once TempLink runs
-                on a real address (deployed, or opened via this PC's network IP).
+              <p className="max-w-sm text-xs text-amber-700">
+                This link uses “localhost”, which only works on this computer. Phones can scan it once TempLink runs on a
+                real address (deployed, or opened via this PC’s network IP).
               </p>
             )}
           </div>
-        </details>
+        )}
+
         {directDownload && (
-          <CopyRow
-            label="Direct download"
-            value={directDownload}
-            copied={copied === 'download'}
-            onCopy={() => handleCopy(directDownload, 'download')}
-          />
+          <LinkRow label="Direct download" value={directDownload}>
+            <CopyButton value={directDownload} what="direct download link" />
+          </LinkRow>
         )}
       </div>
 
-      {/* Links saved before this feature existed have no delete key. */}
-      {upload.deleteKey && (
-        <DeleteSection
-          token={upload.token}
-          deleteKey={upload.deleteKey}
-          onDeleted={() => onDeleted?.(upload.file.originalName)}
-        />
-      )}
+      <div className="flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-start sm:justify-between">
+        <Link to={`/${upload.token}`} className={buttonClasses('ghost', 'sm', '-ml-3 self-start')}>
+          <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          Open download page
+        </Link>
+        {/* Links saved before this feature existed have no delete key. */}
+        {upload.deleteKey && (
+          <DeleteSection
+            token={upload.token}
+            deleteKey={upload.deleteKey}
+            onDeleted={() => onDeleted?.(upload.file.originalName)}
+          />
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function LinkRow({ label, value, children }: { label: string; value: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <div className={labelClasses}>{label}</div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <a
+          href={value}
+          title={value}
+          className="min-w-0 flex-1 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm text-brand-700 ring-1 ring-inset ring-slate-200 hover:bg-slate-100"
+        >
+          {value}
+        </a>
+        <div className="flex shrink-0 gap-2">{children}</div>
+      </div>
     </div>
+  )
+}
+
+function CopyButton({ value, what }: { value: string; what: string }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setCopied(false), 2000)
+    } catch (error) {
+      console.error('Copy failed', error)
+    }
+  }
+
+  return (
+    <Button variant="secondary" size="sm" onClick={copy}>
+      {copied ? (
+        <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+      ) : (
+        <Copy className="h-4 w-4" aria-hidden="true" />
+      )}
+      {copied ? 'Copied' : 'Copy'}
+      <span className="sr-only"> {what}</span>
+    </Button>
+  )
+}
+
+function Badge({
+  icon: Icon,
+  tone = 'neutral',
+  title,
+  children,
+}: {
+  icon: LucideIcon
+  tone?: 'neutral' | 'accent'
+  title?: string
+  children: ReactNode
+}) {
+  const colors = tone === 'accent' ? 'bg-accent-50 text-accent-800 ring-accent-200' : 'bg-slate-100 text-slate-700 ring-slate-200'
+  return (
+    <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${colors}`}>
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {children}
+    </span>
   )
 }
 
@@ -164,40 +244,31 @@ function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteK
   }
 
   return (
-    <div className="border-t border-gray-200 pt-4">
+    <div className="space-y-2 sm:max-w-xs sm:text-right">
       {confirming ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-gray-700">Delete permanently? The link will stop working.</span>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={handleDelete}
-            className="rounded bg-red-600 px-3 py-1.5 text-sm text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
-          >
-            {deleting ? 'Deleting…' : 'Yes, delete'}
-          </button>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={() => setConfirming(false)}
-            className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100"
-          >
-            Cancel
-          </button>
+        <div className="space-y-3 rounded-xl bg-red-50 p-3 text-left ring-1 ring-inset ring-red-200">
+          <p className="text-sm text-red-800">Delete permanently? The link stops working for everyone.</p>
+          <div className="flex gap-2">
+            <Button variant="danger" size="sm" loading={deleting} onClick={handleDelete}>
+              {deleting ? 'Deleting…' : 'Yes, delete'}
+            </Button>
+            <Button variant="secondary" size="sm" disabled={deleting} onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
         </div>
       ) : (
-        <button type="button" className="text-sm text-red-600 hover:underline" onClick={() => setConfirming(true)}>
+        <Button variant="danger-ghost" size="sm" onClick={() => setConfirming(true)} className="-ml-3 sm:-mr-3 sm:ml-0">
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
           Delete this file now
-        </button>
+        </Button>
       )}
       {error && (
-        <p className="mt-2 text-sm text-red-600" role="alert">
+        <p className="text-sm text-red-600" role="alert">
           {errorMessage(error)}
         </p>
       )}
-      <p className="mt-1 text-xs text-gray-500">
-        Only this browser can delete it: the secret delete key is kept here, not on an account.
-      </p>
+      <p className={hintClasses}>Only this browser has the secret delete key.</p>
     </div>
   )
 }

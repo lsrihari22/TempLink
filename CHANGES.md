@@ -48,5 +48,12 @@
 ## Browser end-to-end tests (follow-up)
 - New `e2e/` package with Playwright: 5 tests in real Chromium (upload/share/download + limit, password, early delete, refresh, non-ASCII names). Starts its own backend/frontend on 3100/5174 against the test DB; `API_PROXY_TARGET` makes the Vite proxy target configurable. CI installs Chromium, runs `pnpm e2e`, and uploads the report on failure.
 
+## UI redesign (follow-up)
+- New look: logo + wordmark, brand colour theme (Tailwind `brand`/`accent`), shared `Button`/`Card`/input styles, lucide icons, card layout, footer.
+- Picked files show a preview tile (real thumbnail for images, typed icon otherwise), also in the share panel after upload.
+- Max downloads and expiry are prefilled with the server defaults; expiry is a row of preset chips + Custom. Presets send `expiresInHours` (new API field, computed with the server clock).
+- The share panel scrolls into view after an upload; the QR code is behind a Show QR button and scrolls into view once rendered (respects reduced-motion).
+- Download page: file heading, stat tiles (size / expires in / downloads left), full-width download button; clearer error and password screens.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.

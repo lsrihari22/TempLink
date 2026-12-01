@@ -44,7 +44,7 @@ function renderAt(path: string) {
 describe('FileDownload', () => {
   it('rejects a malformed link without calling the API', () => {
     renderAt('/not-a-token')
-    expect(screen.getByText('Invalid link.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Invalid link' })).toBeInTheDocument()
     expect(api.getInfo).not.toHaveBeenCalled()
   })
 
@@ -52,10 +52,10 @@ describe('FileDownload', () => {
     vi.mocked(api.getInfo).mockResolvedValue({ data: info() })
     renderAt(`/${TOKEN}`)
 
-    expect(await screen.findByRole('heading', { name: 'Download file' })).toBeInTheDocument()
-    expect(screen.getByText('report.pdf')).toBeInTheDocument()
-    expect(screen.getByText('2.0 KB')).toBeInTheDocument()
-    expect(screen.getByText(/\(in (59m|1h 0m)/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
+    expect(screen.getByText('2.0 KB')).toBeInTheDocument() // "Size" tile
+    expect(screen.getByText(/^(59m \d\ds|1h 0m)$/)).toBeInTheDocument() // "Expires in" tile
+    expect(screen.getByText('2 of 2')).toBeInTheDocument() // "Downloads left" tile
     expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute(
       'href',
       `/api/file/${TOKEN}/download`,
@@ -67,6 +67,17 @@ describe('FileDownload', () => {
     renderAt(`/${TOKEN}`)
     expect(await screen.findByText('Unable to load file')).toBeInTheDocument()
     expect(screen.getByText('This file has expired.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument() // retrying can't help
+  })
+
+  it('offers a retry when the server could not be reached', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getInfo)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: info() })
+    renderAt(`/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
   })
 
   it('asks for the password, handles a wrong one, then unlocks with a ticket', async () => {
@@ -76,7 +87,11 @@ describe('FileDownload', () => {
     vi.mocked(api.unlock)
       .mockResolvedValueOnce({ error: { code: 'INVALID_PASSWORD', message: 'Incorrect password' } })
       .mockResolvedValueOnce({
-        data: { ticket: 'TICKET.SIG', ticketExpiresAt: new Date(Date.now() + 300_000).toISOString(), file: info({ passwordProtected: true }) },
+        data: {
+          ticket: 'TICKET.SIG',
+          ticketExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+          file: info({ passwordProtected: true }),
+        },
       })
     renderAt(`/${TOKEN}`)
 
@@ -91,7 +106,7 @@ describe('FileDownload', () => {
     await user.type(screen.getByLabelText('Password'), 'secret123')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
 
-    expect(await screen.findByText('report.pdf')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'report.pdf' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute(
       'href',
       `/api/file/${TOKEN}/download?ticket=TICKET.SIG`,

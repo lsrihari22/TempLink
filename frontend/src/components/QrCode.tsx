@@ -4,10 +4,12 @@ import QRCode from 'qrcode'
 type QrCodeProps = {
   value: string
   size?: number
+  /** Called once the image is on screen (e.g. to scroll it into view). */
+  onLoad?: () => void
 }
 
 /** Renders `value` as a QR code image. Generated in the browser; nothing is sent to any server. */
-export default function QrCode({ value, size = 160 }: QrCodeProps) {
+export default function QrCode({ value, size = 176, onLoad }: QrCodeProps) {
   const [src, setSrc] = useState<string | null>(null)
 
   useEffect(() => {
@@ -31,7 +33,8 @@ export default function QrCode({ value, size = 160 }: QrCodeProps) {
       width={size}
       height={size}
       alt="QR code for the share link"
-      className="rounded border border-gray-200 bg-white"
+      onLoad={onLoad}
+      className="rounded-lg bg-white p-2 shadow-sm ring-1 ring-slate-200"
     />
   )
 }
