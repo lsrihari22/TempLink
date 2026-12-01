@@ -11,6 +11,24 @@ test('empty body is valid (defaults apply server-side)', () => {
   assert.deepEqual(parseUploadOptions({}, NOW), { ok: true, value: {} });
 });
 
+test('fileDescriptions: JSON array, cleaned (line breaks kept), at most 300 characters each', () => {
+  const ok = parseUploadOptions(
+    { fileDescriptions: JSON.stringify(['  Front   side ', null, '', 'Line 1\r\n\r\n\r\n\r\nLine 2\u0007']) },
+    NOW,
+  );
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.value.descriptions, ['Front side', null, null, 'Line 1\n\nLine 2']);
+
+  const allEmpty = parseUploadOptions({ fileDescriptions: JSON.stringify(['', null]) }, NOW);
+  assert.ok(allEmpty.ok);
+  assert.equal(allEmpty.value.descriptions, undefined); // nothing worth storing
+
+  for (const bad of ['not json', '{"a":1}', '[1,2]', JSON.stringify(['x'.repeat(301)])]) {
+    assert.equal(parseUploadOptions({ fileDescriptions: bad }, NOW).ok, false, `expected ${bad.slice(0, 20)} to be rejected`);
+  }
+  assert.equal(parseUploadOptions({ fileDescriptions: JSON.stringify(['x'.repeat(300)]) }, NOW).ok, true);
+});
+
 test('senderName: optional, cleaned, at most 60 characters', () => {
   const ok = parseUploadOptions({ senderName: '  Sri \t Hari\u0007  ' }, NOW);
   assert.ok(ok.ok);

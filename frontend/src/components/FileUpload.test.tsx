@@ -124,6 +124,35 @@ describe('FileUpload', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('adds a description per file and sends them in file order', async () => {
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('a.txt'), file('b.txt'), file('c.txt'))
+
+    await user.click(screen.getByRole('button', { name: 'Add a description for a.txt' }))
+    await user.type(screen.getByLabelText('Description for a.txt'), 'First draft')
+    expect(screen.getByText('11/300')).toBeInTheDocument() // live character count
+    await user.click(screen.getByRole('button', { name: 'Add a description for c.txt' }))
+    await user.type(screen.getByLabelText('Description for c.txt'), 'Final{Enter}signed') // line breaks allowed
+    await submit()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(JSON.parse(String(sent().get('fileDescriptions')))).toEqual(['First draft', null, 'Final\nsigned'])
+  })
+
+  it('sends no descriptions when none were written, and forgets them when a file is removed', async () => {
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('a.txt'), file('b.txt'))
+    await user.click(screen.getByRole('button', { name: 'Add a description for a.txt' }))
+    await user.type(screen.getByLabelText('Description for a.txt'), 'gone soon')
+    await user.click(screen.getByRole('button', { name: 'Remove a.txt' }))
+    await submit()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().get('fileDescriptions')).toBeNull()
+  })
+
   it('sends the sender name and remembers it for next time (but never the password)', async () => {
     localStorage.removeItem('templink:senderName')
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })

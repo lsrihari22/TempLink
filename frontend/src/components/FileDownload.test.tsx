@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -102,6 +102,23 @@ describe('FileDownload', () => {
     vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ senderName: 'Sri' }) })
     renderAt(`/${TOKEN}`)
     expect(await screen.findByText('Sri shared a file with you')).toBeInTheDocument()
+  })
+
+  it('shows the sender’s description: as a quote for one file, under each name for several', async () => {
+    const one = { ...item('f1', 'report.pdf', 10), description: 'Signed copy\nPlease print' }
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ files: [one] }) })
+    renderAt(`/${TOKEN}`)
+    const quote = await screen.findByText(/Signed copy/)
+    expect(quote.tagName).toBe('BLOCKQUOTE')
+    expect(quote).toHaveTextContent('Signed copy Please print')
+    cleanup()
+
+    const many = [{ ...item('f1', 'a.txt', 1), description: 'Agenda' }, item('f2', 'b.txt', 1)]
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ files: many }) })
+    renderAt(`/${TOKEN}`)
+    const rows = within(await screen.findByRole('list', { name: 'Files' })).getAllByRole('listitem')
+    expect(within(rows[0]).getByText('Agenda')).toBeInTheDocument()
+    expect(rows[1]).not.toHaveTextContent('Agenda')
   })
 
   it('anonymous shares say "Someone"', async () => {

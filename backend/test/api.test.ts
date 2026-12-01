@@ -511,6 +511,42 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     await eventually(() => storedFiles().length === 0); // the temp files are removed asynchronously
   });
 
+  it('per-file descriptions are stored and shown (hidden until unlocked, like file names)', async () => {
+    const descriptions = JSON.stringify(['Notes from the meeting', null, 'Signed copy\nPlease print']);
+    const up = await upload({ fileDescriptions: descriptions, maxDownloads: '2' }, THREE_FILES);
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.deepEqual(
+      up.body.data.files.map((f: { description: string | null }) => f.description),
+      ['Notes from the meeting', null, 'Signed copy\nPlease print'],
+    );
+    const i = await info(up.body.data.token);
+    assert.deepEqual(
+      i.body.data.files.map((f: { description: string | null }) => f.description),
+      ['Notes from the meeting', null, 'Signed copy\nPlease print'],
+    );
+
+    // Password-protected: descriptions are part of the hidden file details until unlocked.
+    const locked = await upload({ fileDescriptions: JSON.stringify(['secret plan']), password: 'secret123' });
+    const lockedInfo = await info(locked.body.data.token);
+    assert.ok(!JSON.stringify(lockedInfo.body).includes('secret plan'));
+    const { ticket } = (await unlock(locked.body.data.token, 'secret123')).body.data;
+    assert.equal((await info(locked.body.data.token, ticket)).body.data.files[0].description, 'secret plan');
+  });
+
+  it('invalid descriptions are rejected and leave no files behind', async () => {
+    const cases = [
+      { fileDescriptions: 'not json' },
+      { fileDescriptions: JSON.stringify(['x'.repeat(301)]) },
+      { fileDescriptions: JSON.stringify(['a', 'b']) }, // two descriptions for one file
+    ];
+    for (const fields of cases) {
+      const res = await upload(fields);
+      assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(fields).slice(0, 40)}`);
+    }
+    assert.equal(await prisma.share.count(), 0);
+    await eventually(() => storedFiles().length === 0);
+  });
+
   it('the sender name is stored and shown to recipients (also before unlocking)', async () => {
     const up = await upload({ senderName: '  Sri  Hari ', password: 'secret123' });
     assert.equal(up.status, 200);

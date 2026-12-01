@@ -123,9 +123,12 @@ export default function LinkManager({
           {upload.files.map((f) => (
             <li key={f.id} className="flex items-center gap-3 px-3 py-2">
               <FilePreview file={localFileFor(localFiles, f)} name={f.originalName} mimeType={f.mimeType} />
-              <span className="min-w-0 flex-1 truncate text-sm text-fg" title={f.originalName}>
-                {f.originalName}
-              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-fg" title={f.originalName}>
+                  {f.originalName}
+                </p>
+                {f.description && <p className="whitespace-pre-line text-xs text-fg-muted">{f.description}</p>}
+              </div>
               <span className="shrink-0 text-xs text-fg-muted">{formatBytes(f.size)}</span>
             </li>
           ))}

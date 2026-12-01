@@ -34,13 +34,21 @@ export type PublicConfig = {
 };
 
 // POST /api/upload  multipart: files (repeatable), maxDownloads?, password?, expiresAt? (ISO) OR expiresInHours?,
-//                  senderName? (max 60 chars, shown to recipients)
+//                  senderName? (max 60 chars, shown to recipients),
+//                  fileDescriptions? (JSON array of strings|null, same order as the files, max 300 chars each)
 export type UploadLinks = {
   relative: { info: string; download: string };
   absolute?: { info: string; download: string } | undefined;
 };
 
-export type SharedFile = { id: string; originalName: string; mimeType: string; size: number };
+export type SharedFile = {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  /** Optional note from the uploader (max 300 chars, may contain line breaks). */
+  description?: string | null;
+};
 
 export type UploadData = {
   token: string;

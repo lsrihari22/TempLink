@@ -8,7 +8,29 @@ export type ValidatedUpload = {
   maxDownloads?: number;
   password?: string;
   senderName?: string;
+  /** Per-file notes, in the same order as the uploaded files (null = no note for that file). */
+  descriptions?: (string | null)[];
 };
+
+export const MAX_DESCRIPTION_LENGTH = 300;
+
+/**
+ * Multi-line text typed by a person: line breaks are kept (normalised to \n, at most one empty line in
+ * a row), other control characters removed, spaces within a line collapsed, trimmed.
+ */
+export function cleanMultilineText(value: string): string {
+  return (
+    value
+      .replace(/\r\n?/g, '\n')
+      // eslint-disable-next-line no-control-regex -- removing control characters (except \n) is the point
+      .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
+      .split('\n')
+      .map((line) => line.replace(/ {2,}/g, ' ').trim())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  );
+}
 
 export const MAX_SENDER_NAME_LENGTH = 60;
 
@@ -96,6 +118,26 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
       return { ok: false, message: `senderName must be at most ${MAX_SENDER_NAME_LENGTH} characters` };
     }
     if (name) out.senderName = name;
+  }
+
+  // Optional per-file descriptions: a JSON array of strings (or null) in the same order as the files,
+  // e.g. ["Front side", null, "Signed copy"]. Sent as one multipart text field.
+  const descRaw = body.fileDescriptions;
+  if (typeof descRaw === 'string' && descRaw.trim()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(descRaw);
+    } catch {
+      return { ok: false, message: 'fileDescriptions must be a JSON array of strings' };
+    }
+    if (!Array.isArray(parsed) || !parsed.every((d) => d === null || typeof d === 'string')) {
+      return { ok: false, message: 'fileDescriptions must be a JSON array of strings' };
+    }
+    const descriptions = (parsed as (string | null)[]).map((d) => (d ? cleanMultilineText(d) || null : null));
+    if (descriptions.some((d) => d !== null && d.length > MAX_DESCRIPTION_LENGTH)) {
+      return { ok: false, message: `Each file description must be at most ${MAX_DESCRIPTION_LENGTH} characters` };
+    }
+    if (descriptions.some((d) => d !== null)) out.descriptions = descriptions;
   }
 
   return { ok: true, value: out };

@@ -6,6 +6,8 @@ export function splitName(name: string): { base: string; ext: string } {
 }
 
 export const MAX_NAME_LENGTH = 200
+/** Per-file description limit (same as the server, backend/src/middleware/validation.ts). */
+export const MAX_DESCRIPTION_LENGTH = 300
 
 // Characters Windows refuses in file names (recipients save the file under this name), plus control chars.
 // eslint-disable-next-line no-control-regex -- control characters are exactly what we want to reject
