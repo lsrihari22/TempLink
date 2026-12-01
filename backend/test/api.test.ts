@@ -98,8 +98,11 @@ function zipContents(body: Buffer): Record<string, string> {
   return Object.fromEntries(Object.entries(unzipSync(new Uint8Array(body))).map(([n, b]) => [n, strFromU8(b)]));
 }
 
-/** Wait for something that happens asynchronously (file deletion after a response, etc.). */
-async function eventually(check: () => boolean | Promise<boolean>, timeoutMs = 2000) {
+/**
+ * Wait for something that happens asynchronously (file deletion after a response, etc.). Returns as soon as
+ * it is true; the generous limit is for slow CI machines (backend and frontend tests share 2 CPU cores there).
+ */
+async function eventually(check: () => boolean | Promise<boolean>, timeoutMs = 10_000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     if (await check()) return;
