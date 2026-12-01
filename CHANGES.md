@@ -41,5 +41,9 @@
 - After upload, the first bytes are inspected with `file-type`; recognised formats are stored/served with the detected MIME type instead of the browser's claim (an `.exe` labelled `application/pdf` is stored as `application/x-msdownload`). Text formats keep the claimed type.
 - `ALLOWED_MIME` / `ALLOWED_EXTS` re-checked against the detected type (`resolveFileType` middleware, shared `isAllowedType`).
 
+## Frontend tests + line endings (follow-up)
+- Vitest + React Testing Library (jsdom): 38 tests for formatters, error messages, `useNow`, `FileUpload`, `LinkManager` (delete flow) and `FileDownload` (password flow). `pnpm test` now runs frontend and backend.
+- `.gitattributes`: LF line endings for all text files regardless of `core.autocrlf`.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.
