@@ -34,6 +34,16 @@ export default defineConfig({
         RATE_LIMIT_API: '10000',
         RATE_LIMIT_UPLOAD: '10000',
         RATE_LIMIT_DOWNLOAD: '10000',
+        // Fixed limits, so the tests don't depend on whatever is in your personal backend/.env.
+        // (Default downloads = 2, deliberately different from the UI's built-in fallback of 1.)
+        DEFAULT_MAX_DOWNLOADS: '2',
+        MAX_DOWNLOADS_CAP: '10',
+        DEFAULT_EXPIRY_HOURS: '24',
+        MAX_EXPIRY_HOURS: '168',
+        MAX_FILE_SIZE_MB: '50',
+        MAX_FILES: '10',
+        MAX_TOTAL_SIZE_MB: '100',
+        PASSWORD_MIN_LENGTH: '6',
       },
     },
     {

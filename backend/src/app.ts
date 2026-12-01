@@ -71,7 +71,10 @@ app.use((_req, res) => {
 });
 
 // Shape of the errors we inspect (multer errors, body-parser errors, anything else).
-type HandlerError = { name?: string; code?: string; message?: string; type?: string } | null | undefined;
+type HandlerError =
+  | { name?: string; code?: string; message?: string; type?: string; storageErrors?: unknown }
+  | null
+  | undefined;
 
 // Global error handler
 app.use((err: HandlerError, _req: Request, res: Response, next: NextFunction) => {
@@ -87,6 +90,11 @@ app.use((err: HandlerError, _req: Request, res: Response, next: NextFunction) =>
         ? `Too many files (max ${env.MAX_FILES})`
         : err.message || 'Invalid upload';
     return res.status(400).json({ error: { code, message } });
+  }
+  // A broken multipart body (e.g. "Malformed part header" from the parser) is the client's fault → 400.
+  // multer marks errors coming from the upload parser with `storageErrors`.
+  if (err && Array.isArray(err.storageErrors)) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed upload' } });
   }
   if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {
     return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Invalid request body' } });

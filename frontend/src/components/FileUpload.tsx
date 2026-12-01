@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { CircleCheck, CloudUpload, Plus, RotateCcw, X } from 'lucide-react'
+import { CircleCheck, CloudUpload, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 
 import type { PublicConfig, UploadData } from '@templink/shared/types'
 import { uploadFormData } from '../services/api'
@@ -11,6 +11,7 @@ import { useNow } from '../hooks/useNow'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../utils/format'
 import { renamePasted } from '../utils/share'
+import { MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
 import PasswordInput from './PasswordInput'
@@ -52,6 +53,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [files, setFiles] = useState<File[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   // null = untouched: show (and send) the server's default instead of an empty box.
+  // New names chosen by the user (file → name). Files not in the map keep their own name.
+  const [names, setNames] = useState<Map<File, string>>(() => new Map())
   const [maxDownloads, setMaxDownloads] = useState<string | null>(null)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
@@ -145,8 +148,23 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     }
   }, [])
 
+  function renameFile(file: File, name: string) {
+    setNames((current) => {
+      const next = new Map(current)
+      if (name === file.name) next.delete(file)
+      else next.set(file, name)
+      return next
+    })
+  }
+
   function removeFile(index: number) {
-    setFiles((current) => current.filter((_, i) => i !== index))
+    const removed = files[index]
+    setFiles(files.filter((_, i) => i !== index))
+    setNames((current) => {
+      const next = new Map(current)
+      next.delete(removed) // re-adding the same file later starts with its own name again
+      return next
+    })
     setNotice(null)
   }
 
@@ -167,7 +185,11 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     }
 
     const fd = new FormData()
-    for (const f of files) fd.append('files', f)
+    for (const f of files) {
+      const name = names.get(f)
+      // Renamed files are re-wrapped under the new name (no copying of the bytes).
+      fd.append('files', name ? new File([f], name, { type: f.type, lastModified: f.lastModified }) : f)
+    }
 
     const n = Number(maxDownloadsValue.trim())
     if (!Number.isInteger(n) || n < 1) {
@@ -240,6 +262,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       setCustomExpiresAt('')
       setPassword('')
       setFiles([])
+      setNames(new Map())
       setNotice(null)
     } catch (error) {
       if (axios.isCancel(error)) return // cancelUpload() already updated the UI
@@ -301,7 +324,15 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
           </p>
         </div>
 
-        <DropArea files={files} config={config} totalSize={totalSize} onAdd={addFiles} onRemove={removeFile} />
+        <DropArea
+          files={files}
+          names={names}
+          config={config}
+          totalSize={totalSize}
+          onAdd={addFiles}
+          onRename={renameFile}
+          onRemove={removeFile}
+        />
         {notice && (
           <p className="text-sm text-amber-700 dark:text-amber-300" role="status">
             {notice}
@@ -453,15 +484,128 @@ function Chip({ selected, onClick, children }: { selected: boolean; onClick: () 
   )
 }
 
+type SelectedFileRowProps = {
+  file: File
+  /** Name it will be uploaded under (the original, or what the user renamed it to). */
+  name: string
+  maxBytes: number
+  onRename: (name: string) => void
+  onRemove: () => void
+}
+
+/** One picked file: preview, name (renamable – the extension stays), size, remove. */
+function SelectedFileRow({ file, name, maxBytes, onRename, onRemove }: SelectedFileRowProps) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const { ext } = splitName(name)
+  const tooBig = file.size > maxBytes
+  const renamed = name !== file.name
+
+  function startEditing() {
+    setDraft(splitName(name).base)
+    setProblem(null)
+    setEditing(true)
+  }
+
+  /** Returns false (and shows why) when the name can't be used. */
+  function save(): boolean {
+    const issue = fileNameProblem(draft)
+    if (issue) {
+      setProblem(issue)
+      return false
+    }
+    onRename(draft.trim() + ext)
+    setEditing(false)
+    return true
+  }
+
+  function cancel() {
+    setEditing(false)
+    setProblem(null)
+  }
+
+  return (
+    <li
+      className={
+        'flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-inset ' +
+        (tooBig ? 'bg-red-50 ring-red-200 dark:bg-red-500/10 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
+      }
+    >
+      <FilePreview file={file} name={name} />
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <div className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setProblem(null)
+              }}
+              onKeyDown={(e) => {
+                // Enter would submit the whole upload form; here it only saves the name.
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  save()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  cancel()
+                }
+              }}
+              // Clicking elsewhere saves a valid name, or quietly keeps the old one.
+              onBlur={() => {
+                if (!save()) cancel()
+              }}
+              maxLength={MAX_NAME_LENGTH}
+              aria-label={`New name for ${name}`}
+              aria-invalid={problem !== null}
+              className={`${inputClasses} py-1`}
+            />
+            {ext && <span className="shrink-0 text-sm text-fg-muted">{ext}</span>}
+          </div>
+        ) : (
+          <p className="truncate text-sm font-medium text-fg" title={name}>
+            {name}
+          </p>
+        )}
+        {problem ? (
+          <p className="mt-0.5 text-xs font-medium text-red-600 dark:text-red-400" role="alert">
+            {problem}
+          </p>
+        ) : (
+          <p className="truncate text-xs text-fg-muted">
+            {formatBytes(file.size)}
+            {renamed && <span title={file.name}> · renamed from {file.name}</span>}
+            {tooBig && (
+              <span className="font-medium text-red-600 dark:text-red-400"> · too large (max {formatBytes(maxBytes)})</span>
+            )}
+          </p>
+        )}
+      </div>
+      {!editing && (
+        <Button variant="ghost" size="sm" onClick={startEditing} aria-label={`Rename ${name}`} className="px-2">
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${name}`} className="px-2">
+        <X className="h-4 w-4" aria-hidden="true" />
+      </Button>
+    </li>
+  )
+}
+
 type DropAreaProps = {
   files: File[]
+  names: Map<File, string>
   config: PublicConfig
   totalSize: number
   onAdd: (files: File[]) => void
+  onRename: (file: File, name: string) => void
   onRemove: (index: number) => void
 }
 
-function DropArea({ files, config, totalSize, onAdd, onRemove }: DropAreaProps) {
+function DropArea({ files, names, config, totalSize, onAdd, onRename, onRemove }: DropAreaProps) {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop: onAdd,
     multiple: true,
@@ -511,43 +655,16 @@ function DropArea({ files, config, totalSize, onAdd, onRemove }: DropAreaProps) 
       ) : (
         <>
           <ul className="space-y-2" aria-label="Selected files">
-            {files.map((file, index) => {
-              const tooBig = file.size > config.maxFileSizeBytes
-              return (
-                <li
-                  key={`${file.name}-${file.size}-${file.lastModified}`}
-                  className={
-                    'flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-inset ' +
-                    (tooBig ? 'bg-red-50 ring-red-200 dark:bg-red-500/10 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
-                  }
-                >
-                  <FilePreview file={file} name={file.name} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-fg" title={file.name}>
-                      {file.name}
-                    </p>
-                    <p className="text-xs text-fg-muted">
-                      {formatBytes(file.size)}
-                      {tooBig && (
-                        <span className="font-medium text-red-600 dark:text-red-400">
-                          {' '}
-                          · too large (max {formatBytes(config.maxFileSizeBytes)})
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRemove(index)}
-                    aria-label={`Remove ${file.name}`}
-                    className="px-2"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </li>
-              )
-            })}
+            {files.map((file, index) => (
+              <SelectedFileRow
+                key={`${file.name}-${file.size}-${file.lastModified}`}
+                file={file}
+                name={names.get(file) ?? file.name}
+                maxBytes={config.maxFileSizeBytes}
+                onRename={(name) => onRename(file, name)}
+                onRemove={() => onRemove(index)}
+              />
+            ))}
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className={`text-xs ${overTotal ? 'font-medium text-red-600 dark:text-red-400' : 'text-fg-muted'}`}>
