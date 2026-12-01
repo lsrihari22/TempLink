@@ -80,5 +80,8 @@
 - Download page: "N of M downloads left" meter (dots; amber for the last download) right beside each download button.
 - Malformed multipart uploads now answer 400 instead of 500. Image previews fall back to the type icon if the browser cannot display the image.
 
+## Softer light theme (follow-up)
+- Light mode: blue-grey page instead of near-white, blue + warm glows at the top, soft tinted card shadow (`shadow-card` from a theme variable), tinted drop zone, brand-gradient accent strip on each page's main card. Dark mode unchanged apart from the accent strip.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data).

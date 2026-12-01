@@ -23,7 +23,7 @@ export default function HowItWorks() {
       </h2>
       <ol className="grid gap-3 sm:grid-cols-3">
         {STEPS.map(({ icon: Icon, title, text }, i) => (
-          <li key={title} className="rounded-2xl bg-surface/70 p-5 ring-1 ring-line">
+          <li key={title} className="rounded-2xl bg-surface/80 p-5 shadow-card ring-1 ring-line">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
                 <Icon className="h-5 w-5" aria-hidden="true" />
