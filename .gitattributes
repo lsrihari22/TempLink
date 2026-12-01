@@ -1,0 +1,13 @@
+# Store and check out text files with LF line endings on every OS, regardless of each
+# developer's core.autocrlf setting. Prevents CRLF/LF diffs and tooling surprises on Windows.
+* text=auto eol=lf
+
+# Never touch binary files.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.pdf  binary
+*.zip  binary
