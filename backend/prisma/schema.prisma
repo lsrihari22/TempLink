@@ -36,16 +36,18 @@ model Share {
 
 /// One file inside a share, with its own download counter.
 model ShareFile {
-  id            String @id @default(uuid())
+  id            String  @id @default(uuid())
   shareId       String
-  share         Share  @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  share         Share   @relation(fields: [shareId], references: [id], onDelete: Cascade)
   /// Order in which the files were added (0, 1, 2, …).
   position      Int
   originalName  String
   fileSize      BigInt
   mimeType      String
   storagePath   String
-  downloadCount Int    @default(0)
+  downloadCount Int     @default(0)
+  /// Optional note from the uploader about this file, shown on the download page (max 300 characters).
+  description   String?
 
   @@index([shareId])
   @@map("share_files")

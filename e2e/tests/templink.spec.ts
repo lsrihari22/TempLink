@@ -147,6 +147,27 @@ test('the uploader can delete the file early', async ({ page }) => {
   await expect(page.getByText('This file has been deleted.')).toBeVisible()
 })
 
+test('file descriptions written while uploading appear on the download page', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: 'agenda.txt', mimeType: 'text/plain', buffer: Buffer.from('1. hello') },
+    { name: 'budget.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') },
+  ])
+  await page.getByRole('button', { name: 'Add a description for agenda.txt' }).click()
+  await page.getByLabel('Description for agenda.txt').fill('Read before Monday\nPages 2–3 are new')
+  await page.getByRole('button', { name: 'Upload 2 files' }).click()
+
+  const share = page.getByRole('region', { name: 'Share your file' })
+  await expect(share.getByText('Read before Monday')).toBeVisible() // also listed in your share panel
+  const shareUrl = (await share.getByRole('link', { name: SHARE_LINK }).textContent())!.trim()
+
+  await page.goto(shareUrl)
+  const rows = page.getByRole('list', { name: 'Files' }).getByRole('listitem')
+  await expect(rows.filter({ hasText: 'agenda.txt' })).toContainText('Read before Monday')
+  await expect(rows.filter({ hasText: 'agenda.txt' })).toContainText('Pages 2–3 are new')
+  await expect(rows.filter({ hasText: 'budget.csv' })).not.toContainText('Read before')
+})
+
 test('recipients see who shared the file; a long downloads meter gets its own row', async ({ page }) => {
   const shareUrl = await uploadFile(page, { name: 'photo.jpg', maxDownloads: '10', senderName: 'Sri' })
 

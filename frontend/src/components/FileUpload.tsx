@@ -11,7 +11,7 @@ import { useNow } from '../hooks/useNow'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../utils/format'
 import { renamePasted } from '../utils/share'
-import { MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
+import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
 import { SENDER_NAME_MAX, loadSenderName, saveSenderName } from '../utils/senderName'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
@@ -56,6 +56,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   // null = untouched: show (and send) the server's default instead of an empty box.
   // New names chosen by the user (file → name). Files not in the map keep their own name.
   const [names, setNames] = useState<Map<File, string>>(() => new Map())
+  // Optional per-file notes (file → text), shown under each file on the download page.
+  const [descriptions, setDescriptions] = useState<Map<File, string>>(() => new Map())
   const [maxDownloads, setMaxDownloads] = useState<string | null>(null)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
@@ -168,6 +170,11 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       next.delete(removed) // re-adding the same file later starts with its own name again
       return next
     })
+    setDescriptions((current) => {
+      const next = new Map(current)
+      next.delete(removed)
+      return next
+    })
     setNotice(null)
   }
 
@@ -237,6 +244,10 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       fd.append('password', password)
     }
 
+    // One entry per file, in upload order (null = no note). Sent only when at least one file has a note.
+    const notes = files.map((f) => descriptions.get(f)?.trim() || null)
+    if (notes.some((n) => n !== null)) fd.append('fileDescriptions', JSON.stringify(notes))
+
     const name = senderName.trim()
     if (name) fd.append('senderName', name)
 
@@ -270,6 +281,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       saveSenderName(senderName.trim()) // keep the name (not the password!) for next time
       setFiles([])
       setNames(new Map())
+      setDescriptions(new Map())
       setNotice(null)
     } catch (error) {
       if (axios.isCancel(error)) return // cancelUpload() already updated the UI
@@ -334,10 +346,12 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         <DropArea
           files={files}
           names={names}
+          descriptions={descriptions}
           config={config}
           totalSize={totalSize}
           onAdd={addFiles}
           onRename={renameFile}
+          onDescribe={(file, text) => setDescriptions((current) => new Map(current).set(file, text))}
           onRemove={removeFile}
         />
         {notice && (
@@ -516,12 +530,16 @@ type SelectedFileRowProps = {
   /** Name it will be uploaded under (the original, or what the user renamed it to). */
   name: string
   maxBytes: number
+  /** Optional note shown under the file on the download page. */
+  description: string
   onRename: (name: string) => void
+  onDescribe: (description: string) => void
   onRemove: () => void
 }
 
-/** One picked file: preview, name (renamable – the extension stays), size, remove. */
-function SelectedFileRow({ file, name, maxBytes, onRename, onRemove }: SelectedFileRowProps) {
+/** One picked file: preview, name (renamable – the extension stays), size, description, remove. */
+function SelectedFileRow({ file, name, maxBytes, description, onRename, onDescribe, onRemove }: SelectedFileRowProps) {
+  const [describing, setDescribing] = useState(description !== '')
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
@@ -555,7 +573,7 @@ function SelectedFileRow({ file, name, maxBytes, onRename, onRemove }: SelectedF
   return (
     <li
       className={
-        'flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-inset ' +
+        'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl p-2.5 ring-1 ring-inset ' +
         (tooBig ? 'bg-red-50 ring-red-200 dark:bg-red-500/10 dark:ring-red-500/30' : 'bg-surface-muted ring-line')
       }
     >
@@ -618,6 +636,45 @@ function SelectedFileRow({ file, name, maxBytes, onRename, onRemove }: SelectedF
       <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${name}`} className="px-2">
         <X className="h-4 w-4" aria-hidden="true" />
       </Button>
+
+      {/* Full-width second line, indented to line up with the file name (preview 3rem + gap 0.75rem). */}
+      {describing ? (
+        <div className="basis-full space-y-1 sm:pl-[3.75rem]">
+          <textarea
+            rows={2}
+            maxLength={MAX_DESCRIPTION_LENGTH}
+            value={description}
+            onChange={(e) => onDescribe(e.target.value)}
+            placeholder="What is this file? e.g. “Signed copy – please print”"
+            aria-label={`Description for ${name}`}
+            className={`${inputClasses} resize-y`}
+          />
+          <div className="flex items-center justify-between text-xs text-fg-muted">
+            <button
+              type="button"
+              className="hover:text-fg hover:underline"
+              onClick={() => {
+                onDescribe('')
+                setDescribing(false)
+              }}
+            >
+              Remove description
+            </button>
+            <span className="tabular-nums">
+              {description.length}/{MAX_DESCRIPTION_LENGTH}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setDescribing(true)}
+          className="basis-full text-left text-xs font-medium text-brand-600 hover:underline sm:pl-[3.75rem] dark:text-brand-400"
+          aria-label={`Add a description for ${name}`}
+        >
+          + Add description
+        </button>
+      )}
     </li>
   )
 }
@@ -625,14 +682,16 @@ function SelectedFileRow({ file, name, maxBytes, onRename, onRemove }: SelectedF
 type DropAreaProps = {
   files: File[]
   names: Map<File, string>
+  descriptions: Map<File, string>
   config: PublicConfig
   totalSize: number
   onAdd: (files: File[]) => void
   onRename: (file: File, name: string) => void
+  onDescribe: (file: File, description: string) => void
   onRemove: (index: number) => void
 }
 
-function DropArea({ files, names, config, totalSize, onAdd, onRename, onRemove }: DropAreaProps) {
+function DropArea({ files, names, descriptions, config, totalSize, onAdd, onRename, onDescribe, onRemove }: DropAreaProps) {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop: onAdd,
     multiple: true,
@@ -687,8 +746,10 @@ function DropArea({ files, names, config, totalSize, onAdd, onRename, onRemove }
                 key={`${file.name}-${file.size}-${file.lastModified}`}
                 file={file}
                 name={names.get(file) ?? file.name}
+                description={descriptions.get(file) ?? ''}
                 maxBytes={config.maxFileSizeBytes}
                 onRename={(name) => onRename(file, name)}
+                onDescribe={(text) => onDescribe(file, text)}
                 onRemove={() => onRemove(index)}
               />
             ))}

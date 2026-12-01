@@ -18,6 +18,7 @@ export type ShareFileRecord = {
   size: number;
   storageKey: string;
   downloadCount: number;
+  description: string | null;
 };
 
 export type ShareRecord = {
@@ -41,6 +42,7 @@ export type ShareFileDTO = {
   originalName: string;
   mimeType: string;
   size: number;
+  description: string | null;
   downloadCount: number;
   remainingDownloads: number;
 };
@@ -90,6 +92,7 @@ function mapFile(row: ShareFileModel): ShareFileRecord {
     size: Number(row.fileSize),
     storageKey: row.storagePath,
     downloadCount: row.downloadCount,
+    description: row.description,
   };
 }
 
@@ -117,6 +120,7 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
       originalName: f.originalName,
       mimeType: f.mimeType,
       size: f.size,
+      description: f.description,
       downloadCount: f.downloadCount,
       remainingDownloads: Math.max(s.maxDownloads - f.downloadCount, 0),
     })),
@@ -131,7 +135,13 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
   };
 }
 
-export type NewShareFile = { originalName: string; mimeType: string; size: number; storageKey: string };
+export type NewShareFile = {
+  originalName: string;
+  mimeType: string;
+  size: number;
+  storageKey: string;
+  description?: string | null;
+};
 
 export async function create(input: {
   token: string;
@@ -160,6 +170,7 @@ export async function create(input: {
             fileSize: BigInt(f.size),
             mimeType: f.mimeType,
             storagePath: f.storageKey,
+            description: f.description ?? null,
           })),
         },
       },

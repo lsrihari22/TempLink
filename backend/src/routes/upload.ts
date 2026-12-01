@@ -17,7 +17,7 @@ const router = express.Router();
 const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 // POST /api/upload  multipart: files (1..MAX_FILES, repeatable field), maxDownloads?, password?,
-//                              expiresAt? | expiresInHours?, senderName?
+//                              expiresAt? | expiresInHours?, senderName?, fileDescriptions? (JSON array)
 // All files go behind ONE link (a "share").
 router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, async (req: Request, res: Response) => {
   const files = uploadedFiles(req);
@@ -31,6 +31,10 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
   }
 
   const validated = (res.locals.validatedUpload ?? {}) as ValidatedUpload;
+  if (validated.descriptions && validated.descriptions.length > files.length) {
+    discardUploadedFiles(req);
+    return sendError(res, 400, 'BAD_REQUEST', 'More file descriptions than files');
+  }
   // Real types from the files' bytes where recognisable (see resolveFileType), in upload order.
   const mimeTypes = (res.locals.mimeTypes as string[] | undefined) ?? files.map((f) => f.mimetype);
   const savedKeys: string[] = [];
@@ -44,7 +48,13 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
     for (const [index, f] of files.entries()) {
       const saved = await storageService.saveFromDisk(f.path, { token, originalName: f.originalname, index });
       savedKeys.push(saved.storageKey);
-      newFiles.push({ originalName: f.originalname, mimeType: mimeTypes[index], size: saved.size ?? f.size, storageKey: saved.storageKey });
+      newFiles.push({
+        originalName: f.originalname,
+        mimeType: mimeTypes[index],
+        size: saved.size ?? f.size,
+        storageKey: saved.storageKey,
+        description: validated.descriptions?.[index] ?? null,
+      });
     }
 
     const share = await fileService.create({
@@ -66,7 +76,13 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
       data: {
         token,
         links: { relative, absolute },
-        files: share.files.map((f) => ({ id: f.id, originalName: f.originalName, mimeType: f.mimeType, size: f.size })),
+        files: share.files.map((f) => ({
+          id: f.id,
+          originalName: f.originalName,
+          mimeType: f.mimeType,
+          size: f.size,
+          description: f.description,
+        })),
         totalSize: share.files.reduce((sum, f) => sum + f.size, 0),
         expiresAt: share.expiresAt,
         maxDownloads: share.maxDownloads,

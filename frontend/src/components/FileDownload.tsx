@@ -221,6 +221,13 @@ export default function FileDownload() {
         </div>
       </div>
 
+      {/* One file with a note from the sender: show it prominently, as a quote. */}
+      {!multiple && files[0].description && (
+        <blockquote className="whitespace-pre-line rounded-xl border-l-4 border-brand-500 bg-surface-muted px-4 py-3 text-sm text-fg-soft">
+          {files[0].description}
+        </blockquote>
+      )}
+
       <dl className={`grid gap-3 ${multiple ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
@@ -289,6 +296,7 @@ function FileRow({ file, max, href, onDownload }: { file: FileInfoItem; max: num
           {file.originalName}
         </p>
         <p className="text-xs text-fg-muted">{formatBytes(file.size)}</p>
+        {file.description && <p className="mt-1 whitespace-pre-line text-sm text-fg-soft">{file.description}</p>}
       </div>
       {/* Downloads left, right next to the button that uses one up. */}
       <div className="ml-auto flex items-center gap-2">
