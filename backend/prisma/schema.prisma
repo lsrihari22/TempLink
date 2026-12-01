@@ -25,6 +25,8 @@ model File {
   lastDownloadAt DateTime?
   // scrypt hash, null when the file is not password protected.
   passwordHash   String?
+  // SHA-256 of the uploader's secret delete key; null for files uploaded before this feature.
+  deleteKeyHash  String?
 
   @@index([expiresAt])
   @@index([isDeleted, deletedAt])

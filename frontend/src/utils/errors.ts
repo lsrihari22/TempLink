@@ -14,6 +14,7 @@ const messages: Record<UiErrorCode, string> = {
   INTERNAL: 'Something went wrong. Please try again later.',
   PASSWORD_REQUIRED: 'This file is password protected.',
   INVALID_PASSWORD: 'Incorrect password. Please try again.',
+  FORBIDDEN: 'You are not allowed to delete this file.',
   NETWORK: 'Network error. Check your connection and retry.',
 }
 

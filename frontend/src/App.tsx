@@ -25,6 +25,7 @@ function loadLastUpload(): UploadData | null {
 
 const App = () => {
   const [lastUpload, setLastUpload] = useState<UploadData | null>(loadLastUpload)
+  const [deletedName, setDeletedName] = useState<string | null>(null)
   const location = useLocation()
   const prevPath = useRef(location.pathname)
 
@@ -32,6 +33,7 @@ const App = () => {
   useEffect(() => {
     if (location.pathname === '/' && prevPath.current !== '/') {
       setLastUpload(null)
+      setDeletedName(null)
     }
     prevPath.current = location.pathname
   }, [location.pathname])
@@ -59,8 +61,26 @@ const App = () => {
           path="/"
           element={
             <div className="space-y-6">
-              <FileUpload onSuccess={setLastUpload} />
-              <LinkManager upload={lastUpload} />
+              <FileUpload
+                onSuccess={(data) => {
+                  setDeletedName(null)
+                  setLastUpload(data)
+                }}
+              />
+              {deletedName && (
+                <p className="rounded border border-green-200 bg-green-50 p-3 text-sm text-green-700" role="status">
+                  “{deletedName}” was deleted. Its link no longer works.
+                </p>
+              )}
+              {/* key: a new upload gets a fresh LinkManager (resets the delete confirmation state). */}
+              <LinkManager
+                key={lastUpload?.token ?? 'none'}
+                upload={lastUpload}
+                onDeleted={(name) => {
+                  setLastUpload(null)
+                  setDeletedName(name)
+                }}
+              />
             </div>
           }
         />

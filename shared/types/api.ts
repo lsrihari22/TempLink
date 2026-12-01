@@ -10,7 +10,8 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'INVALID_FILE'
   | 'PASSWORD_REQUIRED'
-  | 'INVALID_PASSWORD';
+  | 'INVALID_PASSWORD'
+  | 'FORBIDDEN';
 
 export type ApiError = { error: { code: ErrorCode; message: string } };
 export type ApiSuccess<T> = { data: T };
@@ -39,6 +40,8 @@ export type UploadData = {
   expiresAt: string | Date;
   maxDownloads: number;
   passwordProtected: boolean;
+  /** Secret that lets the uploader delete the file early. Shown once, never stored in plain text. */
+  deleteKey: string;
 };
 
 // GET /api/file/:token/info  (name/type/size are null for locked, password-protected files)
@@ -64,7 +67,11 @@ export type UnlockData = {
   file: FileInfoData;
 };
 
+// DELETE /api/file/:token  { deleteKey }
+export type DeleteData = { token: string; deleted: true };
+
 export type PublicConfigResponse = ApiSuccess<PublicConfig> | ApiError;
 export type FileUploadResponse = ApiSuccess<UploadData> | ApiError;
 export type FileInfoResponse = ApiSuccess<FileInfoData> | ApiError;
 export type UnlockResponse = ApiSuccess<UnlockData> | ApiError;
+export type DeleteResponse = ApiSuccess<DeleteData> | ApiError;

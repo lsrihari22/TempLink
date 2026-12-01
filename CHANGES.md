@@ -29,5 +29,9 @@
 - **Bug found and fixed by the tests:** non-ASCII filenames were garbled (`résumé.txt` → `rÃ©sumÃ©.txt`) because multer 2 decodes them as latin1; they are now re-decoded as UTF-8 (`fixFilenameEncoding`).
 - Rate limits are configurable (`RATE_LIMIT_*`); SQL query logging can be turned off (`DB_LOG_QUERIES`).
 
+## Early delete (follow-up)
+- Upload returns a secret `deleteKey`; `DELETE /api/file/:token {deleteKey}` removes the file early (403 `FORBIDDEN` on a wrong key). Only a SHA-256 hash is stored (new column `deleteKeyHash`, migration `add_delete_key`).
+- UI: "Delete this file now" with a confirm step under the share links.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`.
