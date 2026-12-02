@@ -2,71 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
-}
-
-body {
-  margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
-}
-
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
-}
-
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
-}
-
-@media (prefers-color-scheme: light) {
+@layer base {
+  /* Theme tokens as "R G B" triplets (see tailwind.config.js). Light values first… */
   :root {
-    color: #213547;
-    background-color: #ffffff;
+    /* Light theme: a soft blue-grey page instead of near-white, so white cards stand out against it
+       (less glare, more depth). */
+    --canvas: 234 239 246; /* soft blue-grey page */
+    --surface: 255 255 255; /* cards stay white */
+    --surface-muted: 244 247 251; /* tiles/rows inside cards */
+    --fg: 15 23 42; /* slate-900 */
+    --fg-soft: 51 65 85; /* slate-700 */
+    --fg-muted: 94 110 133; /* a touch darker than slate-500 for contrast on the tinted page */
+    --line: 219 226 236; /* card/tile borders */
+    --line-strong: 192 202 217; /* inputs, dashed drop zone */
+    --hover: 232 238 246; /* hover backgrounds */
+    --glow: 191 219 254; /* brand-200: blue glow, top left */
+    --glow-2: 254 215 170; /* orange-200: warm glow, top right (the clock in the logo) */
+    --glow-strength: 0.55;
+    /* Soft, slightly blue-tinted shadow: lifts cards off the page. */
+    --card-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 30px -12px rgb(30 64 175 / 0.18);
+    color-scheme: light; /* native controls (date picker, scrollbars) in light style */
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
-  a:hover {
-    color: #747bff;
+
+  /* …and the dark theme overrides them. Everything using the tokens switches automatically. */
+  .dark {
+    --canvas: 2 6 23; /* slate-950 */
+    --surface: 15 23 42; /* slate-900 */
+    --surface-muted: 24 33 51; /* between slate-900 and 800 */
+    --fg: 241 245 249; /* slate-100 */
+    --fg-soft: 203 213 225; /* slate-300 */
+    --fg-muted: 148 163 184; /* slate-400 */
+    --line: 44 56 75; /* subtle borders on dark */
+    --line-strong: 71 85 105; /* slate-600 */
+    --hover: 30 41 59; /* slate-800 */
+    --glow: 30 58 138; /* brand-900 */
+    --glow-2: 30 58 138; /* same blue: dark mode keeps a single, calm glow */
+    --glow-strength: 0.6;
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    color-scheme: dark;
   }
-  button {
-    background-color: #f9f9f9;
+
+  body {
+    @apply min-h-screen bg-canvas font-sans text-fg;
+    /* Two soft colour glows at the top of the page (blue left, warm right) fading into the canvas. */
+    background-image:
+      radial-gradient(42rem 28rem at 15% -6rem, rgb(var(--glow) / var(--glow-strength)), transparent),
+      radial-gradient(36rem 24rem at 90% -4rem, rgb(var(--glow-2) / var(--glow-strength)), transparent);
+    background-repeat: no-repeat;
+  }
+
+  /* Respect people who prefer less motion (smooth scrolling, transitions). */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

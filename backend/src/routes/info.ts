@@ -1,18 +1,27 @@
-import { Router, Request, Response } from 'express';
-import { getInfo } from '../services/fileService';
-import { validateTokenParam } from '../middleware/validation';
+import express from 'express';
+import type { Request, Response } from 'express';
+import { get, toInfo } from '../services/fileService.js';
+import { validateTokenParam } from '../middleware/validation.js';
+import { sendError, sendGone } from '../utils/http.js';
+import { verifyTicket } from '../utils/ticket.js';
 
-const router = Router();
+const router = express.Router();
 
-// GET /api/file/:token/info
+// GET /api/file/:token/info[?ticket]
+// Password-protected shares only reveal status, counts and the sender's name until unlocked (file names
+// and sizes can be sensitive; the sender's name helps the recipient know whom to ask for the password).
 router.get('/file/:token/info', validateTokenParam, async (req: Request, res: Response) => {
-  const { token } = req.params;
-  const info = await getInfo(token);
-  if (!info) {
-    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'File not found' } });
-  }
-  if (info.status !== 'active') {
-    return res.status(410).json({ error: { code: info.status==='deleted'? 'DELETED' : 'EXPIRED', message: `File ${info.status}`}});
+  const record = await get(String(req.params.token));
+  if (!record) return sendError(res, 404, 'NOT_FOUND', 'File not found');
+
+  const info = toInfo(record);
+  if (info.status !== 'active') return sendGone(res, info.status);
+
+  // A valid unlock ticket (from POST /unlock) shows the details again, e.g. fresh counts after a download.
+  if (info.passwordProtected && !verifyTicket(req.query.ticket, String(req.params.token))) {
+    return res.status(200).json({
+      data: { ...info, files: [], totalSize: null },
+    });
   }
   return res.status(200).json({ data: info });
 });

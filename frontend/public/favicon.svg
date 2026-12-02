@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- TempLink: a chain link (shareable link) with a clock badge (it expires) -->
+  <rect width="64" height="64" rx="14" fill="#2563eb"/>
+  <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M27 37l10-10"/>
+    <path d="M30 22l3.5-3.5a8.5 8.5 0 0 1 12 12L42 34"/>
+    <path d="M34 42l-3.5 3.5a8.5 8.5 0 0 1-12-12L22 30"/>
+  </g>
+  <circle cx="48" cy="48" r="12" fill="#f59e0b" stroke="#2563eb" stroke-width="3"/>
+  <path d="M48 42v6l4 2.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

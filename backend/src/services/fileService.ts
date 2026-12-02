@@ -1,136 +1,270 @@
-import { env } from "../env";
-import { prisma } from "../database/client";
-import type { File as FileModel } from "@prisma/client";
+import { env } from '../env.js';
+import { prisma } from '../database/client.js';
+import { Prisma, type Share as ShareModel, type ShareFile as ShareFileModel } from '@prisma/client';
 
-export type FileRecord = {
-  token: string;
-  storageKey: string;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  createdAt: Date;
-  expiresAt: Date;
-  maxDownloads: number;
-  downloadCount: number;
-  isDeleted: boolean;
-};
+// A "share" is one link. It contains one or more files; each file has its own download counter
+// and the share's maxDownloads applies to each file separately.
 
-export type FileInfoDTO = {
-  token: string;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  createdAt: Date;
-  expiresAt: Date;
-  downloadCount: number;
-  maxDownloads: number;
-  remainingDownloads: number;
-  status: 'active' | 'expired' | 'deleted';
-};
-
-function isExpiredDate(d: Date): boolean {
-  return d.getTime() <= Date.now();
+/** True when `err` is a Prisma "known request" error with this code (P2002 unique clash, P2025 not found…). */
+function isPrismaError(err: unknown, code: string): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
 }
 
-function mapDbToRecord(row: FileModel): FileRecord {
+export type ShareFileRecord = {
+  id: string;
+  position: number;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  storageKey: string;
+  downloadCount: number;
+  description: string | null;
+  /** Storage key of the preview picture, if the uploader's browser made one. */
+  thumbnailKey: string | null;
+};
+
+export type ShareRecord = {
+  id: string;
+  token: string;
+  createdAt: Date;
+  expiresAt: Date;
+  maxDownloads: number;
+  isDeleted: boolean;
+  deletedAt: Date | null;
+  passwordHash: string | null;
+  deleteKeyHash: string | null;
+  senderName: string | null;
+  burnAfterReading: boolean;
+  files: ShareFileRecord[];
+};
+
+/** 'burned' = a burn-after-reading share whose one download has happened. */
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned';
+
+export type ShareFileDTO = {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  description: string | null;
+  /** A preview picture can be fetched (GET /api/file/:token/thumbnails/:fileId). */
+  hasPreview: boolean;
+  downloadCount: number;
+  remainingDownloads: number;
+};
+
+export type ShareInfoDTO = {
+  token: string;
+  files: ShareFileDTO[];
+  fileCount: number;
+  totalSize: number;
+  createdAt: Date;
+  expiresAt: Date;
+  maxDownloads: number;
+  passwordProtected: boolean;
+  senderName: string | null;
+  burnAfterReading: boolean;
+  status: FileStatus;
+};
+
+/** Can this file still be downloaded (as far as the counter goes)? */
+export function fileAvailable(share: Pick<ShareRecord, 'maxDownloads'>, file: Pick<ShareFileRecord, 'downloadCount'>) {
+  return file.downloadCount < share.maxDownloads;
+}
+
+/**
+ * Why a share is (not) usable – reported as the *reason* it ended, not just "deleted", because shares
+ * are retired (isDeleted) for three different reasons: used up, expired, or deleted by the uploader.
+ */
+export function statusOf(
+  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'> & { burnAfterReading?: boolean },
+): FileStatus {
+  // Burn after reading: ANY download (normally the one "everything" download) ends the whole link.
+  if (s.burnAfterReading && s.files.some((f) => f.downloadCount > 0)) return 'burned';
+  const usedUp = s.files.length > 0 && !s.files.some((f) => fileAvailable(s, f));
+  if (usedUp) return 'exhausted'; // every file's downloads are used (the share is retired right after)
+  if (s.isDeleted) {
+    // Removed by the cleanup job after it expired → "expired" is the honest reason.
+    const removedAfterExpiry = s.deletedAt !== null && s.deletedAt.getTime() >= s.expiresAt.getTime();
+    return removedAfterExpiry ? 'expired' : 'deleted';
+  }
+  if (s.expiresAt.getTime() <= Date.now()) return 'expired';
+  return 'active';
+}
+
+function mapFile(row: ShareFileModel): ShareFileRecord {
   return {
-    token: row.token,
-    storageKey: row.storagePath,
+    id: row.id,
+    position: row.position,
     originalName: row.originalName,
     mimeType: row.mimeType,
     size: Number(row.fileSize),
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    maxDownloads: row.maxDownloads,
+    storageKey: row.storagePath,
     downloadCount: row.downloadCount,
-    isDeleted: row.isDeleted,
+    description: row.description,
+    thumbnailKey: row.thumbnailPath,
   };
 }
 
-export async function create(input: {
-  token: string;
-  storageKey?: string;
-  storagePath?: string;
+function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
+  return {
+    id: row.id,
+    token: row.token,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    maxDownloads: row.maxDownloads,
+    isDeleted: row.isDeleted,
+    deletedAt: row.deletedAt,
+    passwordHash: row.passwordHash,
+    deleteKeyHash: row.deleteKeyHash,
+    senderName: row.senderName,
+    burnAfterReading: row.burnAfterReading,
+    files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
+  };
+}
+
+/** A file shows its preview only while it can still be downloaded (a used-up file's preview is deleted too). */
+export function previewAvailable(s: Pick<ShareRecord, 'maxDownloads'>, f: Pick<ShareFileRecord, 'thumbnailKey' | 'downloadCount'>) {
+  return f.thumbnailKey !== null && fileAvailable(s, f);
+}
+
+/** Every stored blob of a file: the file itself and its preview picture. */
+export function blobKeys(f: Pick<ShareFileRecord, 'storageKey' | 'thumbnailKey'>): string[] {
+  return f.thumbnailKey ? [f.storageKey, f.thumbnailKey] : [f.storageKey];
+}
+
+export function toInfo(s: ShareRecord): ShareInfoDTO {
+  return {
+    token: s.token,
+    files: s.files.map((f) => ({
+      id: f.id,
+      originalName: f.originalName,
+      mimeType: f.mimeType,
+      size: f.size,
+      description: f.description,
+      hasPreview: previewAvailable(s, f),
+      downloadCount: f.downloadCount,
+      remainingDownloads: Math.max(s.maxDownloads - f.downloadCount, 0),
+    })),
+    fileCount: s.files.length,
+    totalSize: s.files.reduce((sum, f) => sum + f.size, 0),
+    createdAt: s.createdAt,
+    expiresAt: s.expiresAt,
+    maxDownloads: s.maxDownloads,
+    passwordProtected: s.passwordHash !== null,
+    senderName: s.senderName,
+    burnAfterReading: s.burnAfterReading,
+    status: statusOf(s),
+  };
+}
+
+export type NewShareFile = {
   originalName: string;
   mimeType: string;
   size: number;
-  expiresAt?: Date;
-  expiresInMs?: number;
-  maxDownloads?: number;
-}): Promise<FileRecord> {
-  const token = input.token;
-  const expiresAt = input.expiresAt ?? new Date(Date.now() + (input.expiresInMs ?? env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000));
-  const storagePath = input.storageKey ?? input.storagePath ?? '';
+  storageKey: string;
+  description?: string | null;
+  thumbnailKey?: string | null;
+};
 
+export async function create(input: {
+  token: string;
+  files: NewShareFile[];
+  expiresAt?: Date;
+  maxDownloads?: number;
+  passwordHash?: string | null;
+  deleteKeyHash?: string | null;
+  senderName?: string | null;
+  burnAfterReading?: boolean;
+}): Promise<ShareRecord> {
+  const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
-    const row = await prisma.file.create({
+    // Share + all its files in one statement (Prisma "nested create" runs in a transaction).
+    const row = await prisma.share.create({
       data: {
-        token,
-        originalName: input.originalName,
-        fileSize: BigInt(input.size),
-        mimeType: input.mimeType,
-        storagePath,
+        token: input.token,
         expiresAt,
-        maxDownloads: input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS,
+        maxDownloads: input.burnAfterReading ? 1 : (input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS),
+        burnAfterReading: input.burnAfterReading ?? false,
+        passwordHash: input.passwordHash ?? null,
+        deleteKeyHash: input.deleteKeyHash ?? null,
+        senderName: input.senderName ?? null,
+        files: {
+          create: input.files.map((f, position) => ({
+            position,
+            originalName: f.originalName,
+            fileSize: BigInt(f.size),
+            mimeType: f.mimeType,
+            storagePath: f.storageKey,
+            description: f.description ?? null,
+            thumbnailPath: f.thumbnailKey ?? null,
+          })),
+        },
       },
+      include: { files: true },
     });
-    return mapDbToRecord(row);
-  } catch (err: any) {
-    if (err && err.code === 'P2002') {
-      throw new Error('TOKEN_CONFLICT');
-    }
+    return mapShare(row);
+  } catch (err) {
+    if (isPrismaError(err, 'P2002')) throw new Error('TOKEN_CONFLICT');
     throw err;
   }
 }
 
-export async function get(token: string): Promise<FileRecord | null> {
-  const row = await prisma.file.findUnique({ where: { token } });
-  if (!row) return null;
-  return mapDbToRecord(row);
+export async function get(token: string): Promise<ShareRecord | null> {
+  const row = await prisma.share.findUnique({ where: { token }, include: { files: true } });
+  return row ? mapShare(row) : null;
 }
 
-export async function getInfo(token: string): Promise<FileInfoDTO | null> {
-  const row = await prisma.file.findUnique({ where: { token } });
-  if (!row) return null;
-  const status: FileInfoDTO['status'] = row.isDeleted ? 'deleted' : isExpiredDate(row.expiresAt) ? 'expired' : 'active';
-  return {
-    token: row.token,
-    originalName: row.originalName,
-    mimeType: row.mimeType,
-    size: Number(row.fileSize),
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    downloadCount: row.downloadCount,
-    maxDownloads: row.maxDownloads,
-    remainingDownloads: Math.max(row.maxDownloads - row.downloadCount, 0),
-    status,
-  };
+/** Several shares at once (unknown tokens are simply absent from the result). */
+export async function getMany(tokens: string[]): Promise<ShareRecord[]> {
+  if (tokens.length === 0) return [];
+  const rows = await prisma.share.findMany({ where: { token: { in: tokens } }, include: { files: true } });
+  return rows.map(mapShare);
 }
 
-export async function consumeDownload(token: string): Promise<{ record: FileRecord; shouldDelete: boolean } | null> {
-  const rows = await prisma.$queryRaw<FileModel[]>`
-      UPDATE "files"
-      SET "downloadCount" = "downloadCount" + 1
-      WHERE "token" = ${token}
-        AND NOT "isDeleted"
-        AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
-        AND "downloadCount" < "maxDownloads"
-      RETURNING *
-    `;
-  if (!rows || rows.length === 0) {
-    return null;
-  }
-  const updated = rows[0];
-  const record = mapDbToRecord(updated);
-  const shouldDelete = record.downloadCount >= record.maxDownloads;
-  return { record, shouldDelete };
+/** Remember that a download is starting (the cleanup job won't delete files mid-stream). */
+async function touchLastDownload(token: string) {
+  await prisma.$executeRaw`
+    UPDATE "shares" SET "lastDownloadAt" = (NOW() AT TIME ZONE 'UTC') WHERE "token" = ${token}
+  `;
+}
+
+/**
+ * Atomically claims one download of each listed file that still has downloads left (and whose share
+ * is live). A single conditional UPDATE, so concurrent requests can never push a counter past the
+ * limit. Returns the ids actually claimed (possibly fewer than asked for).
+ */
+export async function consumeFiles(token: string, fileIds: string[]): Promise<string[]> {
+  if (fileIds.length === 0) return [];
+  await touchLastDownload(token); // before claiming: closes a tiny race with the cleanup job
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    UPDATE "share_files" AS sf
+    SET "downloadCount" = sf."downloadCount" + 1
+    FROM "shares" AS s
+    WHERE sf."shareId" = s."id"
+      AND s."token" = ${token}
+      AND sf."id" = ANY(${fileIds})
+      AND NOT s."isDeleted"
+      AND s."expiresAt" > (NOW() AT TIME ZONE 'UTC')
+      AND sf."downloadCount" < s."maxDownloads"
+    RETURNING sf."id"
+  `;
+  return rows.map((r) => r.id);
+}
+
+/** Give back downloads that failed because of a server-side error (not a client abort). */
+export async function releaseFiles(fileIds: string[]): Promise<void> {
+  if (fileIds.length === 0) return;
+  await prisma.$executeRaw`
+    UPDATE "share_files" SET "downloadCount" = GREATEST("downloadCount" - 1, 0) WHERE "id" = ANY(${fileIds})
+  `;
 }
 
 export async function markDeleted(token: string): Promise<void> {
   try {
-    await prisma.file.update({ where: { token }, data: { isDeleted: true } });
-  } catch (err: any) {
-    if (err && err.code === 'P2025') return;
+    await prisma.share.update({ where: { token }, data: { isDeleted: true, deletedAt: new Date() } });
+  } catch (err) {
+    if (isPrismaError(err, 'P2025')) return;
     throw err;
   }
 }
