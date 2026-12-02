@@ -124,7 +124,7 @@ function LinkRow({ entry, status, now, onRemove, onDeleted }: RowProps) {
           <span
             className={
               phase === 'active'
-                ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                ? 'font-medium text-emerald-700 dark:text-emerald-400'
                 : live
                   ? ''
                   : 'font-medium text-fg-soft'
@@ -135,7 +135,7 @@ function LinkRow({ entry, status, now, onRemove, onDeleted }: RowProps) {
           {downloadText && <span>· {downloadText}</span>}
         </p>
         {del.error && (
-          <p className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
+          <p className="mt-1 text-xs text-red-700 dark:text-red-400" role="alert">
             {errorMessage(del.error)}
           </p>
         )}

@@ -84,7 +84,7 @@ export default function LinkManager({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
             <CircleCheck className={`h-4 w-4 ${scrollIntoViewOnMount ? 'animate-pop' : ''}`} aria-hidden="true" />
             Your link is ready
           </p>
@@ -324,7 +324,7 @@ function DeleteSection({ token, deleteKey, onDeleted }: { token: string; deleteK
         </Button>
       )}
       {error && (
-        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+        <p className="text-sm text-red-700 dark:text-red-400" role="alert">
           {errorMessage(error)}
         </p>
       )}
