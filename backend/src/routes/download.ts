@@ -120,7 +120,10 @@ async function sendSingle(res: Response, share: ShareRecord, file: ShareFileReco
       res.destroy();
     }
   });
-  res.on('finish', () => {
+  // 'close', not 'finish': 'finish' never fires if the client hangs up first (even right after receiving
+  // the last byte), which left used-up/burned files on disk until the cleanup job. The download is spent
+  // either way (only a server-side read error gives it back), so tidy up on every close.
+  res.once('close', () => {
     if (!failed) afterDownload(share.token).catch((e) => console.error('afterDownload failed:', e));
   });
   stream.pipe(res);
@@ -155,7 +158,10 @@ async function sendZip(res: Response, share: ShareRecord) {
     if (!res.headersSent) sendError(res, 500, 'INTERNAL', 'Could not build the zip');
     else res.destroy();
   });
-  res.on('finish', () => {
+  // 'close', not 'finish': 'finish' never fires if the client hangs up first (even right after receiving
+  // the last byte), which left used-up/burned files on disk until the cleanup job. The download is spent
+  // either way (only a server-side read error gives it back), so tidy up on every close.
+  res.once('close', () => {
     if (!failed) afterDownload(share.token).catch((e) => console.error('afterDownload failed:', e));
   });
 
