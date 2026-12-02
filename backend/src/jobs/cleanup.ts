@@ -65,8 +65,13 @@ export async function stopCleanup() {
   }
 }
 
-const withPaths = (rows: { token: string; files: { storagePath: string }[] }[]): ShareBlobs[] =>
-  rows.map((r) => ({ token: r.token, storagePaths: r.files.map((f) => f.storagePath) }));
+/** Each file's own blob plus its preview picture, if it has one. */
+const withPaths = (rows: { token: string; files: { storagePath: string; thumbnailPath: string | null }[] }[]): ShareBlobs[] =>
+  rows.map((r) => ({
+    token: r.token,
+    storagePaths: r.files.flatMap((f) => (f.thumbnailPath ? [f.storagePath, f.thumbnailPath] : [f.storagePath])),
+  }));
+const FILE_PATHS = { select: { storagePath: true, thumbnailPath: true } } as const;
 
 export async function runOnce(): Promise<CleanupStats> {
   const stats: CleanupStats = {
@@ -94,7 +99,7 @@ export async function runOnce(): Promise<CleanupStats> {
     while (true) {
       const rows = await prisma.share.findMany({
         where: { isDeleted: false, expiresAt: { lte: now }, ...notDownloadingNow },
-        select: { token: true, files: { select: { storagePath: true } } },
+        select: { token: true, files: FILE_PATHS },
         take: opts.batchSize,
         orderBy: { expiresAt: 'asc' },
       });
@@ -126,7 +131,7 @@ export async function runOnce(): Promise<CleanupStats> {
       if (!tokens.length) break;
       const rows = await prisma.share.findMany({
         where: { token: { in: tokens.map((t) => t.token) } },
-        select: { token: true, files: { select: { storagePath: true } } },
+        select: { token: true, files: FILE_PATHS },
       });
       stats.scannedExhausted += rows.length;
       const ok = await processBatch(withPaths(rows), stats, 'mark');
@@ -138,7 +143,7 @@ export async function runOnce(): Promise<CleanupStats> {
       while (true) {
         const rows = await prisma.share.findMany({
           where: { isDeleted: true, deletedAt: { lte: purgeBefore } },
-          select: { token: true, files: { select: { storagePath: true } } },
+          select: { token: true, files: FILE_PATHS },
           take: opts.batchSize,
           orderBy: { deletedAt: 'asc' },
         });

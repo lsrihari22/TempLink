@@ -10,6 +10,8 @@ export type SaveOptions = {
   /** Position of the file within its share; makes keys unique when a share has several files. */
   index?: number;
   mimeType?: string;
+  /** 'thumb' = the file's preview picture (key gets a "_thumb" suffix next to the file's own key). */
+  variant?: 'thumb';
 };
 
 export type SaveResult = {
@@ -54,14 +56,14 @@ function sanitizeExt(ext: string): string {
 }
 
 // Keys are dated folders (UTC) + token + safe extension, e.g. 2026/12/01/ab12...cd.pdf
-function buildStorageKey(token: string, originalName: string, index?: number): string {
+function buildStorageKey(token: string, originalName: string, index?: number, variant?: 'thumb'): string {
   const now = new Date();
   const yyyy = String(now.getUTCFullYear());
   const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(now.getUTCDate()).padStart(2, '0');
   const ext = sanitizeExt(path.extname(originalName || ''));
-  const suffix = index === undefined ? "" : `_${index}`;
-  return [yyyy, mm, dd, `${token}${suffix}${ext}`].join("/");
+  const suffix = (index === undefined ? '' : `_${index}`) + (variant ? `_${variant}` : '');
+  return [yyyy, mm, dd, `${token}${suffix}${ext}`].join('/');
 }
 
 function makeLocalAdapter(baseDir: string): StorageAdapter {
@@ -72,7 +74,7 @@ function makeLocalAdapter(baseDir: string): StorageAdapter {
   return {
     tmpDir,
     async saveFromDisk(tmpPath, opts) {
-      const key = buildStorageKey(opts.token, opts.originalName, opts.index);
+      const key = buildStorageKey(opts.token, opts.originalName, opts.index, opts.variant);
       const absDest = safeJoin(absBase, key);
       await fsp.mkdir(path.dirname(absDest), { recursive: true });
       await fsp.rename(tmpPath, absDest);

@@ -3,6 +3,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import { ZipArchive } from 'archiver';
 import {
+  blobKeys,
   consumeFiles,
   fileAvailable,
   get,
@@ -69,7 +70,9 @@ async function afterDownload(token: string) {
   if (!share) return;
   for (const f of share.files) {
     if (share.burnAfterReading || !fileAvailable(share, f)) {
-      await storageService.delete(f.storageKey).catch((e) => console.error('blob delete failed:', e));
+      for (const key of blobKeys(f)) {
+        await storageService.delete(key).catch((e) => console.error('blob delete failed:', e));
+      }
     }
   }
   const status = statusOf(share);

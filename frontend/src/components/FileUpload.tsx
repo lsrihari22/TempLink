@@ -13,6 +13,7 @@ import { formatBytes, formatDate, formatHours, toLocalInputValue } from '../util
 import { renamePasted } from '../utils/share'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
 import { SENDER_NAME_MAX, loadSenderName, saveSenderName } from '../utils/senderName'
+import { thumbnailFor } from '../utils/thumbnail'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
 import PasswordInput from './PasswordInput'
@@ -70,6 +71,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [progress, setProgress] = useState<number | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const lastFormData = useRef<FormData | null>(null)
+  const cancelledWhilePreparing = useRef(false)
 
   const loading = state.status === 'loading'
   const canSubmit = files.length > 0 && !loading
@@ -100,6 +102,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       next.push(f)
     }
     setFiles(next)
+    for (const f of next) void thumbnailFor(f) // start making previews now; the upload only waits for the result
     setNotice(skipped ? `Only ${config.maxFiles} files fit in one link; ${skipped} not added.` : null)
     if (state.status !== 'loading') setState({ status: 'idle' })
   }
@@ -297,14 +300,27 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (loading) return
     const fd = buildFormData()
-    if (fd) void runUpload(fd)
+    if (!fd) return
+    // Small preview pictures of images and PDFs for the download page (none for burn-after-reading links).
+    // Usually ready already: they started when the files were picked.
+    if (!burn) {
+      setState({ status: 'loading' })
+      cancelledWhilePreparing.current = false
+      const previews = await Promise.all(files.map(thumbnailFor))
+      if (cancelledWhilePreparing.current) return // "Cancel" was pressed before the upload even started
+      previews.forEach((blob, index) => {
+        if (blob) fd.append('thumbnails', blob, `${index}.jpg`) // the name says which file it belongs to
+      })
+    }
+    void runUpload(fd)
   }
 
   function cancelUpload() {
+    cancelledWhilePreparing.current = true
     controllerRef.current?.abort()
     setState({ status: 'cancelled' })
     setProgress(null)
@@ -447,7 +463,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             </label>
             <p id="burn-hint" className={hintClasses}>
               The first download deletes the link and {files.length > 1 ? 'all the files (downloaded together as a zip)' : 'the file'}{' '}
-              straight away. For something meant for one person, once.
+              straight away, and no preview is shown. For something meant for one person, once.
             </p>
           </div>
         </div>

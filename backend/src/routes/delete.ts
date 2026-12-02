@@ -1,6 +1,6 @@
 import express from 'express';
 import type { Request, Response } from 'express';
-import { get, markDeleted } from '../services/fileService.js';
+import { blobKeys, get, markDeleted } from '../services/fileService.js';
 import { storageService } from '../services/storageService.js';
 import { validateTokenParam } from '../middleware/validation.js';
 import { verifyDeleteKey } from '../utils/deleteKey.js';
@@ -24,8 +24,8 @@ router.delete('/file/:token', validateTokenParam, async (req: Request, res: Resp
   // Kill the link first; the bytes go next. If removing the bytes fails, the link is still dead and
   // the cleanup job's purge step deletes the blob again later.
   await markDeleted(token);
-  for (const f of record.files) {
-    await storageService.delete(f.storageKey).catch((e) => console.error('blob delete failed:', e));
+  for (const key of record.files.flatMap(blobKeys)) {
+    await storageService.delete(key).catch((e) => console.error('blob delete failed:', e));
   }
 
   return res.status(200).json({ data: { token, deleted: true } });

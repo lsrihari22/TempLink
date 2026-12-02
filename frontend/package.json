@@ -17,6 +17,7 @@
     "@templink/shared": "workspace:*",
     "axios": "^1.11.0",
     "lucide-react": "^1.85.0",
+    "pdfjs-dist": "6.4.299",
     "qrcode": "^1.5.4",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

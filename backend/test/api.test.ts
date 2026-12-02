@@ -61,6 +61,18 @@ function upload(fields: Record<string, string> = {}, files: FileSpec | FileSpec[
   return req;
 }
 
+/** Upload with preview pictures (field "thumbnails"; file name = index of the file it belongs to). */
+function uploadWithPreviews(fields: Record<string, string>, files: FileSpec[], previews: FileSpec[]) {
+  let req = upload(fields, files);
+  for (const p of previews) {
+    req = req.attach('thumbnails', p.content as Buffer, { filename: p.name ?? '0.png', contentType: p.contentType ?? 'image/png' });
+  }
+  return req;
+}
+
+const thumbnail = (token: string, fileId: string, ticket?: string) =>
+  request(app).get(`/api/file/${token}/thumbnails/${fileId}`).query(ticket ? { ticket } : {}).buffer(true).parse(binary);
+
 async function uploadToken(fields: Record<string, string> = {}, files: FileSpec | FileSpec[] = {}): Promise<string> {
   const res = await upload(fields, files);
   assert.equal(res.status, 200, JSON.stringify(res.body));
@@ -214,6 +226,83 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     const again = await download(token);
     assert.equal(again.status, 410);
     assert.equal(again.body.error.code, 'LIMIT_REACHED'); // the reason, not just "deleted"
+  });
+
+  // ---------------------------------------------------------------- previews
+
+  it('preview pictures are stored per file and served without spending a download', async () => {
+    const up = await uploadWithPreviews({ maxDownloads: '1' }, THREE_FILES, [{ name: '1.png', content: PNG }]);
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    const { token, files } = up.body.data;
+    assert.deepEqual(files.map((f: { hasPreview: boolean }) => f.hasPreview), [false, true, false]);
+
+    const details = (await info(token)).body.data.files;
+    assert.deepEqual(details.map((f: { hasPreview: boolean }) => f.hasPreview), [false, true, false]);
+
+    for (let i = 0; i < 3; i++) {
+      const pic = await thumbnail(token, files[1].id);
+      assert.equal(pic.status, 200);
+      assert.equal(pic.headers['content-type'], 'image/png');
+      assert.ok(Buffer.from(pic.body).equals(PNG));
+    }
+    assert.equal((await info(token)).body.data.files[1].remainingDownloads, 1); // still unused
+    assert.equal((await thumbnail(token, files[0].id)).status, 404); // no preview for that one
+
+    // Once the file is used up, its preview goes too (blob deleted).
+    assert.equal((await downloadOne(token, files[1].id)).status, 200);
+    await eventually(async () => (await thumbnail(token, files[1].id)).status === 404);
+    const [, pixel] = await shareFiles(token);
+    await eventually(async () => !(await blobExists(pixel.thumbnailPath!)));
+  });
+
+  it('a password-protected preview needs the unlock ticket', async () => {
+    const up = await uploadWithPreviews({ password: 'secret123' }, [THREE_FILES[1]], [{ name: '0.png', content: PNG }]);
+    const { token, files } = up.body.data;
+    assert.equal((await thumbnail(token, files[0].id)).status, 401);
+    const { ticket } = (await unlock(token, 'secret123')).body.data;
+    assert.equal((await thumbnail(token, files[0].id, ticket)).status, 200);
+  });
+
+  it('bad preview pictures are rejected and leave nothing behind', async () => {
+    const cases: [string, FileSpec][] = [
+      ['index out of range', { name: '3.png', content: PNG }],
+      ['not a number', { name: 'cat.png', content: PNG }],
+      ['not really an image', { name: '0.png', content: Buffer.from('<script>alert(1)</script>') }],
+      ['too large', { name: '0.png', content: Buffer.concat([PNG, Buffer.alloc(300 * 1024)]) }],
+    ];
+    for (const [why, preview] of cases) {
+      const res = await uploadWithPreviews({}, THREE_FILES, [preview]);
+      assert.equal(res.status, 400, why);
+      assert.equal(res.body.error.code, 'INVALID_FILE', why);
+    }
+    const twice = await uploadWithPreviews({}, THREE_FILES, [
+      { name: '0.png', content: PNG },
+      { name: '0.png', content: PNG },
+    ]);
+    assert.equal(twice.status, 400);
+    const wrongType = await uploadWithPreviews({}, THREE_FILES, [{ name: '0.gif', content: PNG, contentType: 'image/gif' }]);
+    assert.equal(wrongType.status, 400);
+
+    await eventually(() => storedFiles().length === 0); // tmp files removed too
+  });
+
+  it('burn-after-reading links never get previews', async () => {
+    const up = await uploadWithPreviews({ burnAfterReading: 'true' }, [THREE_FILES[1]], [{ name: '0.png', content: PNG }]);
+    assert.equal(up.status, 200);
+    assert.equal(up.body.data.files[0].hasPreview, false);
+    assert.equal((await thumbnail(up.body.data.token, up.body.data.files[0].id)).status, 404);
+    await eventually(() => storedFiles().length === 1); // just the file; the sent preview was discarded
+  });
+
+  it('deleting a share or the cleanup job also removes preview pictures', async () => {
+    const a = await uploadWithPreviews({}, [THREE_FILES[1]], [{ name: '0.png', content: PNG }]);
+    assert.equal((await remove(a.body.data.token, a.body.data.deleteKey)).status, 200);
+
+    const b = await uploadWithPreviews({ expiresInHours: '1' }, [THREE_FILES[1]], [{ name: '0.png', content: PNG }]);
+    await prisma.share.update({ where: { token: b.body.data.token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await runCleanup();
+
+    assert.deepEqual(storedFiles().filter((f) => !f.includes('_tmp')), []);
   });
 
   // ---------------------------------------------------------------- burn after reading

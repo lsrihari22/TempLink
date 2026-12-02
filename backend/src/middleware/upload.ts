@@ -42,7 +42,18 @@ export function sanitizeFileName(name: string): string {
   return cleaned.slice(0, MAX_FILE_NAME_LENGTH - ext.length) + ext;
 }
 
+/** Preview pictures may only be these image types (checked again on the real bytes in the upload route). */
+export const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
+  if (file.fieldname === 'thumbnails') {
+    // Not a shared file, so the ALLOWED_MIME/EXTS lists don't apply – only small preview pictures do.
+    if (!THUMBNAIL_TYPES.has(String(file.mimetype || '').toLowerCase())) {
+      const err = Object.assign(new Error('Invalid preview image'), { name: 'MulterError', code: 'INVALID_FILE_TYPE' });
+      return cb(err);
+    }
+    return cb(null, true);
+  }
   file.originalname = sanitizeFileName(fixFilenameEncoding(file.originalname || ''));
   // Early check on the *claimed* type; resolveFileType re-checks the real bytes after saving.
   if (!isAllowedType(String(file.mimetype || ''), path.extname(file.originalname || ''))) {
@@ -55,14 +66,19 @@ const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
 
 const upload = multer({
   storage,
-  limits: { fileSize: env.MAX_FILE_SIZE_BYTES, files: env.MAX_FILES, fields: 10 },
+  // files: every file part counts, so room for one preview picture per file.
+  limits: { fileSize: env.MAX_FILE_SIZE_BYTES, files: env.MAX_FILES * 2, fields: 10 },
   fileFilter,
 });
 
-/** Accepts up to MAX_FILES files in the repeatable field "files" (and the legacy single field "file"). */
+/**
+ * Accepts up to MAX_FILES files in the repeatable field "files" (and the legacy single field "file"),
+ * plus up to one preview picture per file in "thumbnails".
+ */
 export const uploadFields = upload.fields([
   { name: 'files', maxCount: env.MAX_FILES },
   { name: 'file', maxCount: 1 },
+  { name: 'thumbnails', maxCount: env.MAX_FILES },
 ]);
 
 export default upload;
