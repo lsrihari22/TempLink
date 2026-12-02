@@ -244,22 +244,38 @@ test('the share panel and the QR code scroll into view', async ({ page }) => {
   await expect(page.locator('#qr-panel')).toBeInViewport({ ratio: 0.9 })
 })
 
-test('dark mode is the default; the toggle switches to light and is remembered', async ({ page }) => {
+test('dark mode is the default; the switch changes to light and is remembered', async ({ page }) => {
   const html = page.locator('html')
   const pageBackground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 
+  await page.emulateMedia({ colorScheme: 'light' }) // even on a light device, dark is the default
   await page.goto('/')
   await expect(html).toHaveClass(/dark/)
   expect(await pageBackground()).toBe('rgb(2, 6, 23)') // slate-950
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true')
 
-  await page.getByRole('button', { name: 'Switch to light mode' }).click()
+  await page.getByRole('button', { name: 'Light theme' }).click()
   await expect(html).not.toHaveClass(/dark/)
   expect(await pageBackground()).toBe('rgb(234, 239, 246)') // soft blue-grey (light --canvas)
 
   await page.reload()
   await expect(html).not.toHaveClass(/dark/) // choice remembered
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click()
+  await expect(page.getByRole('button', { name: 'Light theme' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Dark theme' }).click()
   await expect(html).toHaveClass(/dark/)
+})
+
+test('"System" follows the device setting, live', async ({ page }) => {
+  const html = page.locator('html')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'System theme' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+
+  await page.emulateMedia({ colorScheme: 'dark' }) // the device switches to dark mode
+  await expect(html).toHaveClass(/dark/)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(html).not.toHaveClass(/dark/)
 })
 
 test('the theme is applied before the app loads (no white flash)', async ({ page }) => {
@@ -267,6 +283,12 @@ test('the theme is applied before the app loads (no white flash)', async ({ page
   await page.route('**/src/main.tsx', (route) => route.abort())
   await page.goto('/')
   await expect(page.locator('html')).toHaveClass(/dark/)
+
+  // "System" on a light device: the inline script must pick light, also without React.
+  await page.evaluate(() => localStorage.setItem('templink:theme', 'system'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.reload()
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
 })
 
 test('share links survive a page refresh', async ({ page }) => {
