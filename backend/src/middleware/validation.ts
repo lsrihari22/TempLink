@@ -10,6 +10,8 @@ export type ValidatedUpload = {
   senderName?: string;
   /** Per-file notes, in the same order as the uploaded files (null = no note for that file). */
   descriptions?: (string | null)[];
+  /** One download destroys the whole link (forces maxDownloads = 1). */
+  burnAfterReading?: boolean;
 };
 
 export const MAX_DESCRIPTION_LENGTH = 300;
@@ -138,6 +140,22 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
       return { ok: false, message: `Each file description must be at most ${MAX_DESCRIPTION_LENGTH} characters` };
     }
     if (descriptions.some((d) => d !== null)) out.descriptions = descriptions;
+  }
+
+  // "Burn after reading": exactly one download, then the whole link is destroyed.
+  const burnRaw = body.burnAfterReading;
+  if (burnRaw !== undefined && burnRaw !== '') {
+    const value = String(burnRaw).trim().toLowerCase();
+    if (!['true', 'false', '1', '0'].includes(value)) {
+      return { ok: false, message: 'burnAfterReading must be true or false' };
+    }
+    if (value === 'true' || value === '1') {
+      if (out.maxDownloads !== undefined && out.maxDownloads !== 1) {
+        return { ok: false, message: 'Burn after reading allows exactly one download (maxDownloads must be 1)' };
+      }
+      out.burnAfterReading = true;
+      out.maxDownloads = 1;
+    }
   }
 
   return { ok: true, value: out };

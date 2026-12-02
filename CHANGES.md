@@ -98,5 +98,9 @@
 ## System theme (follow-up)
 - Theme switch in the header has three choices: Dark (still the default), Light, System. "System" follows the device's light/dark setting live; the inline script in `index.html` applies it before the app loads (no flash).
 
+## Burn after reading (follow-up)
+- New upload option `burnAfterReading=true`: exactly one download (maxDownloads forced to 1), then every file is deleted and the link is retired at once. With several files only "Download all" is offered (per-file downloads answer 400), so one download takes everything.
+- New status `burned` (410 `BURNED`): the download page warns before downloading (also while locked), tells the downloader "the link has burned", and tells late visitors why it's gone. Share panel badge "Burns after 1 download"; My links shows "Burned"; one live alert "… was downloaded and burned". Cleanup also retires burn links that were downloaded. New column `shares.burnAfterReading` (migration `add_burn_after_reading`).
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`.

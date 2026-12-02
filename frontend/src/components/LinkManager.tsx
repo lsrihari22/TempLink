@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert, UserRound } from 'lucide-react'
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Flame, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert, UserRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import { downloadUrl } from '../services/api'
@@ -95,10 +95,16 @@ export default function LinkManager({
             <Badge icon={Clock} tone="accent" title={`Expires ${formatDate(upload.expiresAt)}`}>
               {timeLeftLabel(expiresMs - now)}
             </Badge>
-            <Badge icon={Download}>
-              {upload.maxDownloads} download{upload.maxDownloads === 1 ? '' : 's'}
-              {multiple ? ' per file' : ''}
-            </Badge>
+            {upload.burnAfterReading ? (
+              <Badge icon={Flame} tone="danger" title="The first download deletes the link and every file">
+                Burns after 1 download
+              </Badge>
+            ) : (
+              <Badge icon={Download}>
+                {upload.maxDownloads} download{upload.maxDownloads === 1 ? '' : 's'}
+                {multiple ? ' per file' : ''}
+              </Badge>
+            )}
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
             {upload.senderName && <Badge icon={UserRound}>From {upload.senderName}</Badge>}
             {downloads !== null && (
@@ -258,11 +264,12 @@ function Badge({
   children,
 }: {
   icon: LucideIcon
-  tone?: 'neutral' | 'accent' | 'success'
+  tone?: 'neutral' | 'accent' | 'success' | 'danger'
   title?: string
   children: ReactNode
 }) {
   const colors = {
+    danger: 'bg-orange-50 dark:bg-orange-500/10 text-orange-800 dark:text-orange-300 ring-orange-200 dark:ring-orange-500/30',
     accent: 'bg-accent-50 dark:bg-accent-500/10 text-accent-800 dark:text-accent-300 ring-accent-200 dark:ring-accent-500/30',
     success: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-500/30',
     neutral: 'bg-hover text-fg-soft ring-line',
@@ -278,6 +285,7 @@ function Badge({
 const ENDED_TEXT: Record<Exclude<ShareStatusItem['status'], 'active'>, string> = {
   expired: 'This link has expired and no longer works.',
   exhausted: 'All downloads have been used – this link no longer works.',
+  burned: 'Burned: it was downloaded once and the files are gone from TempLink.',
   deleted: 'This link was deleted.',
   missing: 'This link no longer exists.',
 }

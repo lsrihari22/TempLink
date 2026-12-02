@@ -13,6 +13,7 @@ import { buttonClasses } from './components/ui/styles'
 import { useShareStatuses, type DownloadEvent } from './hooks/useShareStatuses'
 import { useToast } from './hooks/useToast'
 import { loadHistoryState, saveHistoryState, MAX_HISTORY } from './utils/uploadHistory'
+import { shareTitle } from './utils/share'
 import type { UploadData } from '@templink/shared/types'
 
 const App = () => {
@@ -47,11 +48,23 @@ const App = () => {
   useEffect(() => {
     historyRef.current = history
   })
+  // Burned links already announced (a burned zip of 3 files would otherwise pop 3 alerts).
+  const announcedBurns = useRef(new Set<string>())
   const { statuses, refresh } = useShareStatuses(
     history.map((h) => h.token),
     {
       onDownload: ({ token, fileId, count, share }: DownloadEvent) => {
         const entry = historyRef.current.find((h) => h.token === token)
+        if (share.status === 'burned') {
+          if (announcedBurns.current.has(token)) return
+          announcedBurns.current.add(token)
+          toast({
+            tone: 'info',
+            title: `${entry ? shareTitle(entry.files) : 'A link'} was downloaded and burned`,
+            description: 'The files are gone from TempLink.',
+          })
+          return
+        }
         const name = entry?.files.find((f) => f.id === fileId)?.originalName ?? 'One of your files'
         toast({
           tone: 'info',

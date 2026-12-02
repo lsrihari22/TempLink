@@ -216,6 +216,75 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(again.body.error.code, 'LIMIT_REACHED'); // the reason, not just "deleted"
   });
 
+  // ---------------------------------------------------------------- burn after reading
+
+  it('burn after reading: one download, then the link and its file are gone at once', async () => {
+    const up = await upload({ burnAfterReading: 'true' });
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    const { token } = up.body.data;
+    assert.equal(up.body.data.burnAfterReading, true);
+    assert.equal(up.body.data.maxDownloads, 1); // forced
+
+    const before = await info(token);
+    assert.equal(before.body.data.burnAfterReading, true); // the download page warns the recipient
+    assert.equal((await info(token)).status, 200); // looking at the page does NOT burn it
+
+    const dl = await download(token);
+    assert.equal(dl.status, 200);
+    assert.equal(dl.text, TEXT);
+
+    await eventually(async () => (await prisma.share.findUnique({ where: { token } }))?.isDeleted === true);
+    const [file] = await shareFiles(token);
+    assert.equal(await blobExists(file.storagePath), false);
+
+    for (const res of [await download(token), await info(token)]) {
+      assert.equal(res.status, 410);
+      assert.equal(res.body.error.code, 'BURNED');
+    }
+    const status = await request(app).post('/api/status').send({ tokens: [token] });
+    assert.equal(status.body.data.shares[0].status, 'burned'); // the uploader's "My links" says why
+  });
+
+  it('burn after reading with several files: only "download all", and it takes everything', async () => {
+    const up = await upload({ burnAfterReading: 'true' }, THREE_FILES);
+    const { token, files } = up.body.data;
+
+    const single = await downloadOne(token, files[0].id);
+    assert.equal(single.status, 400); // picking one file would burn the others unseen
+    assert.match(single.body.error.message, /Download all/);
+
+    const zip = await downloadZip(token);
+    assert.equal(zip.status, 200);
+    assert.deepEqual(Object.keys(zipContents(zip.body)).sort(), ['data.csv', 'notes.txt', 'pixel.png']);
+
+    await eventually(async () => (await prisma.share.findUnique({ where: { token } }))?.isDeleted === true);
+    for (const f of await shareFiles(token)) assert.equal(await blobExists(f.storagePath), false);
+    const again = await download(token);
+    assert.equal(again.status, 410);
+    assert.equal(again.body.error.code, 'BURNED');
+  });
+
+  it('burn after reading: of two people clicking at the same time, only one gets the file', async () => {
+    const token = await uploadToken({ burnAfterReading: 'true' });
+    const results = await Promise.all([download(token), download(token), download(token)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 410, 410]);
+    assert.ok(results.filter((r) => r.status === 410).every((r) => r.body.error.code === 'BURNED'));
+  });
+
+  it('burn after reading rejects conflicting options', async () => {
+    const res = await upload({ burnAfterReading: 'true', maxDownloads: '3' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error.message, /exactly one download/);
+    assert.equal((await upload({ burnAfterReading: 'maybe' })).status, 400);
+    assert.deepEqual(storedFiles().filter((f) => !f.includes('_tmp')), []);
+  });
+
+  it('a burn link the uploader deleted before anyone downloaded it says DELETED, not BURNED', async () => {
+    const up = await upload({ burnAfterReading: 'true' });
+    assert.equal((await remove(up.body.data.token, up.body.data.deleteKey)).status, 200);
+    assert.equal((await info(up.body.data.token)).body.error.code, 'DELETED');
+  });
+
   it('concurrent downloads never exceed maxDownloads', async () => {
     const token = await uploadToken({ maxDownloads: '1' });
 

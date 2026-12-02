@@ -22,7 +22,7 @@ type MyLinksProps = {
   onDeleted: (token: string, title: string) => void
 }
 
-type Phase = 'checking' | 'active' | 'expired' | 'exhausted' | 'deleted' | 'missing'
+type Phase = 'checking' | 'active' | 'expired' | 'exhausted' | 'burned' | 'deleted' | 'missing'
 
 /** Live state of an entry: from the server when known, otherwise a local guess from the expiry date. */
 function phaseOf(entry: UploadData, status: ShareStatusItem | undefined, now: number): Phase {
@@ -34,6 +34,7 @@ const PHASE_LABEL: Record<Exclude<Phase, 'active'>, string> = {
   checking: 'Checking…',
   expired: 'Expired',
   exhausted: 'Used up',
+  burned: 'Burned',
   deleted: 'Deleted',
   missing: 'Gone',
 }

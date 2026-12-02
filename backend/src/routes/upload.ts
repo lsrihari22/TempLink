@@ -17,7 +17,8 @@ const router = express.Router();
 const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 // POST /api/upload  multipart: files (1..MAX_FILES, repeatable field), maxDownloads?, password?,
-//                              expiresAt? | expiresInHours?, senderName?, fileDescriptions? (JSON array)
+//                              expiresAt? | expiresInHours?, senderName?, fileDescriptions? (JSON array),
+//                              burnAfterReading? ("true": one download destroys the link)
 // All files go behind ONE link (a "share").
 router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, async (req: Request, res: Response) => {
   const files = uploadedFiles(req);
@@ -65,6 +66,7 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
       passwordHash,
       deleteKeyHash: hashDeleteKey(deleteKey),
       senderName: validated.senderName,
+      burnAfterReading: validated.burnAfterReading,
     });
 
     const relative = { info: `/api/file/${token}/info`, download: `/api/file/${token}/download` };
@@ -88,6 +90,7 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
         maxDownloads: share.maxDownloads,
         passwordProtected: share.passwordHash !== null,
         senderName: share.senderName,
+        burnAfterReading: share.burnAfterReading,
         deleteKey,
       },
     });

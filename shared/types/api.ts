@@ -12,7 +12,8 @@ export type ErrorCode =
   | 'INVALID_FILE'
   | 'PASSWORD_REQUIRED'
   | 'INVALID_PASSWORD'
-  | 'FORBIDDEN';
+  | 'FORBIDDEN'
+  | 'BURNED';
 
 export type ApiError = { error: { code: ErrorCode; message: string } };
 export type ApiSuccess<T> = { data: T };
@@ -35,7 +36,8 @@ export type PublicConfig = {
 
 // POST /api/upload  multipart: files (repeatable), maxDownloads?, password?, expiresAt? (ISO) OR expiresInHours?,
 //                  senderName? (max 60 chars, shown to recipients),
-//                  fileDescriptions? (JSON array of strings|null, same order as the files, max 300 chars each)
+//                  fileDescriptions? (JSON array of strings|null, same order as the files, max 300 chars each),
+//                  burnAfterReading? ("true": exactly one download, then the whole link is destroyed)
 export type UploadLinks = {
   relative: { info: string; download: string };
   absolute?: { info: string; download: string } | undefined;
@@ -61,12 +63,15 @@ export type UploadData = {
   passwordProtected: boolean;
   /** Who shared it, as typed by the uploader (null = anonymous). Older saved entries may lack it. */
   senderName?: string | null;
+  /** One download destroys the whole link. Older saved entries may lack it. */
+  burnAfterReading?: boolean;
   /** Secret that lets the uploader delete the share early. Shown once, never stored in plain text. */
   deleteKey: string;
 };
 
 // GET /api/file/:token/info  (files is empty and totalSize null while a password-protected share is locked)
-export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted';
+/** 'burned' = a burn-after-reading link whose one download has happened. */
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned';
 export type FileInfoItem = SharedFile & { downloadCount: number; remainingDownloads: number };
 export type FileInfoData = {
   token: string;
@@ -79,6 +84,8 @@ export type FileInfoData = {
   passwordProtected: boolean;
   /** Who shared it (also shown while a password-protected share is locked). */
   senderName: string | null;
+  /** One download destroys the whole link (shown as a warning, also while locked). */
+  burnAfterReading: boolean;
   status: FileStatus;
 };
 

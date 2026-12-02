@@ -67,6 +67,17 @@ test('maxDownloads: integer between 1 and the cap', () => {
   assert.deepEqual(r.ok && r.value.maxDownloads, 3);
 });
 
+test('burnAfterReading: forces exactly one download', () => {
+  const on = parseUploadOptions({ burnAfterReading: 'true' }, NOW);
+  assert.deepEqual(on.ok && [on.value.burnAfterReading, on.value.maxDownloads], [true, 1]);
+  const withOne = parseUploadOptions({ burnAfterReading: '1', maxDownloads: '1' }, NOW);
+  assert.equal(withOne.ok, true);
+  const off = parseUploadOptions({ burnAfterReading: 'false', maxDownloads: '4' }, NOW);
+  assert.deepEqual(off.ok && [off.value.burnAfterReading, off.value.maxDownloads], [undefined, 4]);
+  assert.equal(parseUploadOptions({ burnAfterReading: 'true', maxDownloads: '2' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ burnAfterReading: 'yes' }, NOW).ok, false);
+});
+
 test('password: optional, length-bounded', () => {
   assert.equal(parseUploadOptions({ password: 'abc' }, NOW).ok, false);
   assert.equal(parseUploadOptions({ password: 'x'.repeat(129) }, NOW).ok, false);

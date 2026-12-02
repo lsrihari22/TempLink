@@ -12,6 +12,7 @@ type UploadOptions = {
   maxDownloads?: string
   password?: string
   senderName?: string
+  burn?: boolean
 }
 
 type FileSpec = { name: string; content: string | Buffer; mimeType?: string }
@@ -36,6 +37,7 @@ async function uploadFile(page: Page, opts: UploadOptions = {}, extraFiles: File
   if (opts.maxDownloads) await page.getByLabel(/^Max downloads/).fill(opts.maxDownloads)
   if (opts.password) await page.getByLabel('Password (optional)').fill(opts.password)
   if (opts.senderName) await page.getByLabel('Your name (optional)').fill(opts.senderName)
+  if (opts.burn) await page.getByRole('checkbox', { name: 'Burn after reading' }).check()
   await page.getByRole('button', { name: /^Upload (file|\d+ files)$/ }).click()
 
   await expect(page.getByText('Upload complete! Share the link below.')).toBeVisible()
@@ -116,6 +118,30 @@ test('several files behind one link: per-file downloads and "Download all"', asy
   // Every file used up: the link is gone.
   await page.reload()
   await expect(page.getByText(/download limit for this file has been reached|has been deleted/i)).toBeVisible()
+})
+
+test('burn after reading: one download, then the link is gone for everyone', async ({ page, context }) => {
+  const shareUrl = await uploadFile(page, { name: 'secret.txt', content: 'only once', burn: true })
+  const panel = page.getByRole('region', { name: 'Share your file' })
+  await expect(panel.getByText('Burns after 1 download')).toBeVisible()
+
+  // The recipient is warned before downloading…
+  const recipient = await context.newPage()
+  await recipient.goto(shareUrl)
+  await expect(recipient.getByText(/Burn after reading\. This can be downloaded only once/)).toBeVisible()
+  expect(await downloadFile(recipient)).toEqual({ name: 'secret.txt', text: 'only once' })
+  // …and told afterwards that it burned.
+  await expect(recipient.getByRole('heading', { name: 'Downloaded – the link has burned' })).toBeVisible()
+
+  // Anyone arriving later only learns that it burned.
+  await recipient.goto(shareUrl)
+  await expect(recipient.getByRole('heading', { name: 'This link has burned' })).toBeVisible()
+  await recipient.close()
+
+  // The uploader sees it happen live.
+  await page.bringToFront()
+  await expect(page.getByText('secret.txt was downloaded and burned')).toBeVisible({ timeout: 10_000 })
+  await expect(panel.getByText(/Burned: it was downloaded once/)).toBeVisible({ timeout: 10_000 })
 })
 
 test('password-protected files need the right password', async ({ page }) => {

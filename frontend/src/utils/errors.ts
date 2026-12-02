@@ -15,6 +15,7 @@ const messages: Record<UiErrorCode, string> = {
   PASSWORD_REQUIRED: 'This file is password protected.',
   INVALID_PASSWORD: 'Incorrect password. Please try again.',
   FORBIDDEN: 'You are not allowed to delete this file.',
+  BURNED: 'This link was set to “burn after reading”. Someone already downloaded it, so the files are gone.',
   NETWORK: 'Network error. Check your connection and retry.',
 }
 
