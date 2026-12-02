@@ -37,7 +37,8 @@ export type PublicConfig = {
 // POST /api/upload  multipart: files (repeatable), maxDownloads?, password?, expiresAt? (ISO) OR expiresInHours?,
 //                  senderName? (max 60 chars, shown to recipients),
 //                  fileDescriptions? (JSON array of strings|null, same order as the files, max 300 chars each),
-//                  burnAfterReading? ("true": exactly one download, then the whole link is destroyed)
+//                  burnAfterReading? ("true": exactly one download, then the whole link is destroyed),
+//                  thumbnails? (preview pictures made in the browser; file name = index of their file, e.g. "0.jpg")
 export type UploadLinks = {
   relative: { info: string; download: string };
   absolute?: { info: string; download: string } | undefined;
@@ -50,6 +51,8 @@ export type SharedFile = {
   size: number;
   /** Optional note from the uploader (max 300 chars, may contain line breaks). */
   description?: string | null;
+  /** A small preview picture exists (GET /api/file/:token/thumbnails/:fileId). Older entries may lack it. */
+  hasPreview?: boolean;
 };
 
 export type UploadData = {

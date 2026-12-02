@@ -256,6 +256,45 @@ test('picked images get a real thumbnail, kept after upload', async ({ page }) =
   expect(await preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0) // really decoded
 })
 
+// The smallest useful PDF: one 200×100 page with a red rectangle. (pdf.js copes without a byte-offset table.)
+const TINY_PDF = Buffer.from(
+  [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >> endobj',
+    '4 0 obj << /Length 26 >> stream',
+    '1 0 0 rg 20 20 160 60 re f',
+    'endstream endobj',
+    'trailer << /Root 1 0 R >>',
+    '%%EOF',
+  ].join('\n'),
+)
+
+test('recipients see previews of images and PDFs, and looking does not use a download', async ({ page }) => {
+  await page.goto('/')
+  const png = await page.locator('header').screenshot()
+  const shareUrl = await uploadFile(page, { name: 'notes.txt', content: 'no preview for text' }, [
+    { name: 'photo.png', content: png, mimeType: 'image/png' },
+    { name: 'report.pdf', content: TINY_PDF, mimeType: 'application/pdf' },
+  ])
+
+  await page.goto(shareUrl)
+  const rows = page.getByRole('list', { name: 'Files' }).getByRole('listitem')
+  const size = (alt: string) =>
+    page.getByAltText(alt).evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
+
+  await expect(page.getByAltText('Preview of photo.png')).toBeVisible()
+  expect((await size('Preview of photo.png'))[0]).toBeGreaterThan(0) // a real, decoded picture
+  await expect(page.getByAltText('Preview of report.pdf')).toBeVisible()
+  // The PDF's first page, drawn by pdf.js in the uploader's browser: 200×100 page → 480×240 preview.
+  expect(await size('Preview of report.pdf')).toEqual([480, 240])
+  await expect(rows.filter({ hasText: 'notes.txt' }).getByRole('img')).toHaveCount(0)
+
+  await page.reload() // looking twice still costs nothing
+  await expect(rows.filter({ hasText: '2 of 2 downloads left' })).toHaveCount(3)
+})
+
 test('the share panel and the QR code scroll into view', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 }) // short window, so scrolling is needed
   await uploadFile(page)

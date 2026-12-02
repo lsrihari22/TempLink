@@ -12,7 +12,14 @@ export function uploadedFiles(req: Request): Express.Multer.File[] {
   return [...(f.file ?? []), ...(f.files ?? [])];
 }
 
+/** Preview pictures sent with the upload (field "thumbnails"; each one's file name is the index of its file). */
+export function uploadedThumbnails(req: Request): Express.Multer.File[] {
+  const f = req.files;
+  if (!f || Array.isArray(f)) return [];
+  return f.thumbnails ?? [];
+}
+
 /** Multer has already written the files to disk; remove them when the request is rejected. */
 export function discardUploadedFiles(req: Request) {
-  for (const file of uploadedFiles(req)) fs.promises.unlink(file.path).catch(() => {});
+  for (const file of [...uploadedFiles(req), ...uploadedThumbnails(req)]) fs.promises.unlink(file.path).catch(() => {});
 }

@@ -102,5 +102,10 @@
 - New upload option `burnAfterReading=true`: exactly one download (maxDownloads forced to 1), then every file is deleted and the link is retired at once. With several files only "Download all" is offered (per-file downloads answer 400), so one download takes everything.
 - New status `burned` (410 `BURNED`): the download page warns before downloading (also while locked), tells the downloader "the link has burned", and tells late visitors why it's gone. Share panel badge "Burns after 1 download"; My links shows "Burned"; one live alert "… was downloaded and burned". Cleanup also retires burn links that were downloaded. New column `shares.burnAfterReading` (migration `add_burn_after_reading`).
 
+## Previews on the download page (follow-up)
+- The uploader's browser makes a small preview (max 480 px JPEG) of each image and of a PDF's first page (pdf.js, loaded only when a PDF is picked) and uploads it in the multipart field `thumbnails` (file name = index of its file, e.g. `1.jpg`). Not the file itself, so a preview can't be used to skip the download limit; re-drawing also drops photo metadata such as GPS.
+- Server checks each preview (index, at most one per file, ≤ 256 KB, real JPEG/PNG/WebP bytes) and stores it next to the file (`share_files.thumbnailPath`, migration `add_file_thumbnails`). `GET /api/file/:token/thumbnails/:fileId[?ticket]` serves it without counting a download; same rules as the file (live link, unlock ticket for password shares, gone once the file is used up). `/info` reports `hasPreview` per file. Burn-after-reading links get no previews. Deleting/cleanup removes previews too.
+- Download page: large preview for a single file, thumbnails in each row for several files.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`.

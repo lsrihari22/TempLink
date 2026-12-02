@@ -19,6 +19,8 @@ export type ShareFileRecord = {
   storageKey: string;
   downloadCount: number;
   description: string | null;
+  /** Storage key of the preview picture, if the uploader's browser made one. */
+  thumbnailKey: string | null;
 };
 
 export type ShareRecord = {
@@ -45,6 +47,8 @@ export type ShareFileDTO = {
   mimeType: string;
   size: number;
   description: string | null;
+  /** A preview picture can be fetched (GET /api/file/:token/thumbnails/:fileId). */
+  hasPreview: boolean;
   downloadCount: number;
   remainingDownloads: number;
 };
@@ -98,6 +102,7 @@ function mapFile(row: ShareFileModel): ShareFileRecord {
     storageKey: row.storagePath,
     downloadCount: row.downloadCount,
     description: row.description,
+    thumbnailKey: row.thumbnailPath,
   };
 }
 
@@ -118,6 +123,16 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
   };
 }
 
+/** A file shows its preview only while it can still be downloaded (a used-up file's preview is deleted too). */
+export function previewAvailable(s: Pick<ShareRecord, 'maxDownloads'>, f: Pick<ShareFileRecord, 'thumbnailKey' | 'downloadCount'>) {
+  return f.thumbnailKey !== null && fileAvailable(s, f);
+}
+
+/** Every stored blob of a file: the file itself and its preview picture. */
+export function blobKeys(f: Pick<ShareFileRecord, 'storageKey' | 'thumbnailKey'>): string[] {
+  return f.thumbnailKey ? [f.storageKey, f.thumbnailKey] : [f.storageKey];
+}
+
 export function toInfo(s: ShareRecord): ShareInfoDTO {
   return {
     token: s.token,
@@ -127,6 +142,7 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
       mimeType: f.mimeType,
       size: f.size,
       description: f.description,
+      hasPreview: previewAvailable(s, f),
       downloadCount: f.downloadCount,
       remainingDownloads: Math.max(s.maxDownloads - f.downloadCount, 0),
     })),
@@ -148,6 +164,7 @@ export type NewShareFile = {
   size: number;
   storageKey: string;
   description?: string | null;
+  thumbnailKey?: string | null;
 };
 
 export async function create(input: {
@@ -180,6 +197,7 @@ export async function create(input: {
             mimeType: f.mimeType,
             storagePath: f.storageKey,
             description: f.description ?? null,
+            thumbnailPath: f.thumbnailKey ?? null,
           })),
         },
       },

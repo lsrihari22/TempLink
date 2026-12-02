@@ -10,6 +10,7 @@ import infoRoutes from './routes/info.js';
 import unlockRoutes from './routes/unlock.js';
 import deleteRoutes from './routes/delete.js';
 import statusRoutes from './routes/status.js';
+import thumbnailRoutes from './routes/thumbnail.js';
 import { apiLimiter, downloadLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
 import { prisma } from './database/client.js';
 import { env } from './env.js';
@@ -65,6 +66,7 @@ app.use('/api', unlockRoutes);
 app.use('/api', downloadRoutes);
 app.use('/api', deleteRoutes);
 app.use('/api', statusRoutes);
+app.use('/api', thumbnailRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });

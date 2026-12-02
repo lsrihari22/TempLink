@@ -31,6 +31,11 @@ export function fileDownloadUrl(token: string, fileId: string, ticket?: string):
   return withTicket(`${API_BASE}/file/${token}/files/${encodeURIComponent(fileId)}/download`, ticket)
 }
 
+/** A file's small preview picture (doesn't count as a download). */
+export function thumbnailUrl(token: string, fileId: string, ticket?: string): string {
+  return withTicket(`${API_BASE}/file/${token}/thumbnails/${encodeURIComponent(fileId)}`, ticket)
+}
+
 export async function getConfig(): Promise<PublicConfigResponse> {
   const res = await client.get<PublicConfigResponse>('/config')
   return res.data

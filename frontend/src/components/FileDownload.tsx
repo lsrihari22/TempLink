@@ -5,7 +5,7 @@ import { Download, FileArchive, Flame, Hourglass, LoaderCircle, RotateCcw, Trash
 import type { LucideIcon } from 'lucide-react'
 
 import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
-import { downloadUrl, fileDownloadUrl, getInfo, unlock } from '../services/api'
+import { downloadUrl, fileDownloadUrl, getInfo, thumbnailUrl, unlock } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
 import { shareTitle } from '../utils/share'
@@ -242,6 +242,10 @@ export default function FileDownload() {
 
       {burn && <BurnNotice multiple={multiple} />}
 
+      {!multiple && files[0].hasPreview && (
+        <BigPreview src={thumbnailUrl(token, files[0].id, ticket)} name={files[0].originalName} />
+      )}
+
       {/* One file with a note from the sender: show it prominently, as a quote. */}
       {!multiple && files[0].description && (
         <blockquote className="whitespace-pre-line rounded-xl border-l-4 border-brand-500 bg-surface-muted px-4 py-3 text-sm text-fg-soft">
@@ -306,6 +310,7 @@ export default function FileDownload() {
               file={f}
               max={details.maxDownloads}
               href={fileDownloadUrl(token, f.id, ticket)}
+              previewUrl={f.hasPreview ? thumbnailUrl(token, f.id, ticket) : null}
               onDownload={refreshSoon}
               // Burn after reading: one download of everything – no per-file buttons.
               downloadable={!burn}
@@ -324,13 +329,20 @@ export default function FileDownload() {
   )
 }
 
-type FileRowProps = { file: FileInfoItem; max: number; href: string; onDownload: () => void; downloadable: boolean }
+type FileRowProps = {
+  file: FileInfoItem
+  max: number
+  href: string
+  previewUrl: string | null
+  onDownload: () => void
+  downloadable: boolean
+}
 
-function FileRow({ file, max, href, onDownload, downloadable }: FileRowProps) {
+function FileRow({ file, max, href, previewUrl, onDownload, downloadable }: FileRowProps) {
   const left = file.remainingDownloads
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-      <FilePreview name={file.originalName} mimeType={file.mimeType} />
+      <FilePreview name={file.originalName} mimeType={file.mimeType} previewUrl={previewUrl} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fg" title={file.originalName}>
           {file.originalName}
@@ -352,6 +364,22 @@ function FileRow({ file, max, href, onDownload, downloadable }: FileRowProps) {
         </div>
       )}
     </li>
+  )
+}
+
+/** Large preview of a single file (a small picture made by the uploader's browser – not the file itself). */
+function BigPreview({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null // e.g. the preview stopped being available: the page works without it
+  return (
+    <figure className="overflow-hidden rounded-xl bg-surface-muted ring-1 ring-inset ring-line">
+      <img
+        src={src}
+        alt={`Preview of ${name}`}
+        onError={() => setFailed(true)}
+        className="mx-auto max-h-80 w-auto object-contain"
+      />
+    </figure>
   )
 }
 

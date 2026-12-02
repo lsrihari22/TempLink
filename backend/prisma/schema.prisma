@@ -51,6 +51,9 @@ model ShareFile {
   downloadCount Int     @default(0)
   /// Optional note from the uploader about this file, shown on the download page (max 300 characters).
   description   String?
+  /// Small preview picture (JPEG/PNG/WebP, made by the uploader's browser) for images and PDFs. Shown on
+  /// the download page without spending a download – it is NOT the file itself. Null = no preview.
+  thumbnailPath String?
 
   @@index([shareId])
   @@map("share_files")

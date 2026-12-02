@@ -164,6 +164,22 @@ describe('FileDownload', () => {
     expect(screen.getByText(/This can be downloaded only once\./)).toBeInTheDocument()
   })
 
+  it('shows preview pictures: large for one file, in each row for several', async () => {
+    const one = { ...item('f1', 'photo.jpg', 10), mimeType: 'image/jpeg', hasPreview: true }
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ files: [one] }) })
+    renderAt(`/${TOKEN}`)
+    const big = await screen.findByAltText('Preview of photo.jpg')
+    expect(big).toHaveAttribute('src', `/api/file/${TOKEN}/thumbnails/f1`)
+    cleanup()
+
+    const many = [{ ...item('f1', 'a.jpg', 1), hasPreview: true }, item('f2', 'b.txt', 1)]
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ files: many }) })
+    renderAt(`/${TOKEN}`)
+    const rows = within(await screen.findByRole('list', { name: 'Files' })).getAllByRole('listitem')
+    expect(within(rows[0]).getByAltText('Preview of a.jpg')).toHaveAttribute('src', `/api/file/${TOKEN}/thumbnails/f1`)
+    expect(within(rows[1]).queryByRole('img')).not.toBeInTheDocument()
+  })
+
   it('anonymous shares say "Someone"', async () => {
     vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info() })
     renderAt(`/${TOKEN}`)
@@ -196,7 +212,7 @@ describe('FileDownload', () => {
 
   it('asks for the password, handles a wrong one, then unlocks every file with a ticket', async () => {
     const user = userEvent.setup()
-    const files = [item('f1', 'notes.txt', 10), item('f2', 'data.csv', 30)]
+    const files = [{ ...item('f1', 'notes.txt', 10), hasPreview: true }, item('f2', 'data.csv', 30)]
     const locked = info({ passwordProtected: true, files: [], fileCount: 2, totalSize: null })
     vi.mocked(api.getInfo).mockResolvedValue({ data: locked })
     vi.mocked(api.unlock)
@@ -230,6 +246,10 @@ describe('FileDownload', () => {
     expect(screen.getByRole('link', { name: 'Download data.csv' })).toHaveAttribute(
       'href',
       `/api/file/${TOKEN}/files/f2/download?ticket=TICKET.SIG`,
+    )
+    expect(screen.getByAltText('Preview of notes.txt')).toHaveAttribute(
+      'src',
+      `/api/file/${TOKEN}/thumbnails/f1?ticket=TICKET.SIG`, // previews of a protected share need the ticket too
     )
     // Ticket lasts 5 minutes: "5m 00s" if rendered within the same second, else "4m 59s".
     expect(screen.getByText(/Unlocked for (5m 00s|4m \d\ds)/)).toBeInTheDocument()

@@ -3,12 +3,18 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { PublicConfig, UploadData } from '@templink/shared/types'
 import * as api from '../services/api'
+import * as thumbnails from '../utils/thumbnail'
 import FileUpload from './FileUpload'
 
 vi.mock(import('../services/api'), async (importOriginal) => ({
   ...(await importOriginal()),
   getConfig: vi.fn(),
   uploadFormData: vi.fn(),
+}))
+// The fake browser (jsdom) can't draw images; previews are tested in the real browser (e2e).
+vi.mock(import('../utils/thumbnail'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  thumbnailFor: vi.fn(async () => null),
 }))
 
 // Tiny limits on purpose, so every limit is easy to hit in a test.
@@ -350,6 +356,33 @@ describe('FileUpload', () => {
     expect(sent().get('maxDownloads')).toBe('1')
     expect(screen.getByRole('checkbox', { name: 'Burn after reading' })).not.toBeChecked()
     expect(screen.getByLabelText('Max downloads')).toHaveValue(2) // back to the server default
+  })
+
+  it('sends a preview picture for each file that has one, named after its position', async () => {
+    const preview = new Blob(['jpeg'], { type: 'image/jpeg' })
+    vi.mocked(thumbnails.thumbnailFor).mockImplementation(async (f: File) => (f.name === 'photo.png' ? preview : null))
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { onSuccess, pick, submit, sent } = await setup()
+    await pick(file('notes.txt'), file('photo.png', 'png', 'image/png'))
+    await submit()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    const sentPreviews = sent().getAll('thumbnails') as File[]
+    expect(sentPreviews.map((p) => p.name)).toEqual(['1.jpg']) // photo.png is file number 1
+    vi.mocked(thumbnails.thumbnailFor).mockImplementation(async () => null)
+  })
+
+  it('sends no previews for a burn-after-reading link', async () => {
+    vi.mocked(thumbnails.thumbnailFor).mockImplementation(async () => new Blob(['jpeg'], { type: 'image/jpeg' }))
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('photo.png', 'png', 'image/png'))
+    await user.click(screen.getByRole('checkbox', { name: 'Burn after reading' }))
+    await submit()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().getAll('thumbnails')).toEqual([])
+    vi.mocked(thumbnails.thumbnailFor).mockImplementation(async () => null)
   })
 
   it('does not send burnAfterReading when it is off', async () => {

@@ -9,30 +9,36 @@ type FilePreviewProps = {
   mimeType?: string | null
   /** Shows a lock instead of the type icon (password-protected file whose details are hidden). */
   locked?: boolean
+  /** A preview picture from the server (download page), used when there is no local file. */
+  previewUrl?: string | null
   size?: 'md' | 'lg'
 }
 
 /**
- * Small preview tile: images show a real thumbnail (made in the browser with an object URL – the file is
- * never re-downloaded); everything else shows an icon for its kind plus the extension.
+ * Small preview tile: a real thumbnail when one is available – from the local file (uploader's browser, via an
+ * object URL, never re-downloaded) or from the server's preview picture (download page); otherwise an icon for
+ * the file's kind plus its extension.
  */
-export default function FilePreview({ file, name, mimeType, locked = false, size = 'md' }: FilePreviewProps) {
+export default function FilePreview({ file, name, mimeType, locked = false, previewUrl = null, size = 'md' }: FilePreviewProps) {
   const type = (mimeType || file?.type || '').toLowerCase()
   const isImage = type.startsWith('image/') && Boolean(file)
-  const [src, setSrc] = useState<string | null>(null)
-  // The browser couldn't show it (corrupt file, or a format it doesn't support, e.g. some HEIC photos).
+  const [localSrc, setLocalSrc] = useState<string | null>(null)
+  // The browser couldn't show it (corrupt file, a format it doesn't support such as some HEIC photos, or the
+  // preview link stopped working): fall back to the icon.
   const [broken, setBroken] = useState(false)
+  const src = localSrc ?? (locked ? null : previewUrl)
 
   useEffect(() => {
     if (!file || !isImage) return
     const url = URL.createObjectURL(file)
-    setSrc(url)
-    setBroken(false)
+    setLocalSrc(url)
     return () => {
       URL.revokeObjectURL(url) // free the memory when the preview goes away
-      setSrc(null)
+      setLocalSrc(null)
     }
   }, [file, isImage])
+
+  useEffect(() => setBroken(false), [src])
 
   const box = size === 'lg' ? 'h-16 w-16' : 'h-12 w-12'
   const base = `${box} shrink-0 overflow-hidden rounded-xl ring-1 ring-line`
