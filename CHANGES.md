@@ -95,5 +95,8 @@
 - Optional description per file on upload ("+ Add description", max 300 characters, line breaks allowed). Sent as `fileDescriptions` (JSON array in file order), cleaned server-side, stored in `share_files.description` (migration `add_file_description`).
 - Download page shows it as a quote for a single file, or under each file name for several; hidden on password-protected links until unlocked. Also shown in My links.
 
+## System theme (follow-up)
+- Theme switch in the header has three choices: Dark (still the default), Light, System. "System" follows the device's light/dark setting live; the inline script in `index.html` applies it before the app loads (no flash).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`.
