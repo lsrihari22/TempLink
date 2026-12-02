@@ -389,7 +389,7 @@ function BurnNotice({ multiple }: { multiple: boolean }) {
       <Flame className="mt-0.5 h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
       <span>
         <strong className="font-semibold">Burn after reading.</strong> This can be downloaded only once
-        {multiple ? ', all files together' : ''}. Right after that, the link and {multiple ? 'files are' : 'file is'} deleted
+        {multiple ? ', all files together' : ''}. Right after that, the link and the {multiple ? 'files' : 'file'} are deleted
         for good, so save {multiple ? 'them' : 'it'} somewhere safe.
       </span>
     </p>
