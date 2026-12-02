@@ -107,5 +107,9 @@
 - Server checks each preview (index, at most one per file, ≤ 256 KB, real JPEG/PNG/WebP bytes) and stores it next to the file (`share_files.thumbnailPath`, migration `add_file_thumbnails`). `GET /api/file/:token/thumbnails/:fileId[?ticket]` serves it without counting a download; same rules as the file (live link, unlock ticket for password shares, gone once the file is used up). `/info` reports `hasPreview` per file. Burn-after-reading links get no previews. Deleting/cleanup removes previews too.
 - Download page: large preview for a single file, thumbnails in each row for several files.
 
+## Accessibility check (follow-up)
+- `e2e/tests/a11y.spec.ts`: axe (`@axe-core/playwright`) scans every page (upload form empty and filled in, share panel, My links, delete confirmation, download pages, burn page, password page, ended links) against WCAG 2.1 A/AA, in both dark and light theme.
+- Fixed what it found: the hidden file input now has a name; the "Add description" button's spoken name contains its visible text (voice control); small green/red text uses a darker shade in the light theme (contrast ≥ 4.5:1).
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`.

@@ -135,10 +135,10 @@ describe('FileUpload', () => {
     const { user, onSuccess, pick, submit, sent } = await setup()
     await pick(file('a.txt'), file('b.txt'), file('c.txt'))
 
-    await user.click(screen.getByRole('button', { name: 'Add a description for a.txt' }))
+    await user.click(screen.getByRole('button', { name: 'Add description for a.txt' }))
     await user.type(screen.getByLabelText('Description for a.txt'), 'First draft')
     expect(screen.getByText('11/300')).toBeInTheDocument() // live character count
-    await user.click(screen.getByRole('button', { name: 'Add a description for c.txt' }))
+    await user.click(screen.getByRole('button', { name: 'Add description for c.txt' }))
     await user.type(screen.getByLabelText('Description for c.txt'), 'Final{Enter}signed') // line breaks allowed
     await submit()
 
@@ -150,7 +150,7 @@ describe('FileUpload', () => {
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
     const { user, onSuccess, pick, submit, sent } = await setup()
     await pick(file('a.txt'), file('b.txt'))
-    await user.click(screen.getByRole('button', { name: 'Add a description for a.txt' }))
+    await user.click(screen.getByRole('button', { name: 'Add description for a.txt' }))
     await user.type(screen.getByLabelText('Description for a.txt'), 'gone soon')
     await user.click(screen.getByRole('button', { name: 'Remove a.txt' }))
     await submit()

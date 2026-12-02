@@ -664,7 +664,7 @@ function SelectedFileRow({ file, name, maxBytes, description, onRename, onDescri
           </p>
         )}
         {problem ? (
-          <p className="mt-0.5 text-xs font-medium text-red-600 dark:text-red-400" role="alert">
+          <p className="mt-0.5 text-xs font-medium text-red-700 dark:text-red-400" role="alert">
             {problem}
           </p>
         ) : (
@@ -672,7 +672,7 @@ function SelectedFileRow({ file, name, maxBytes, description, onRename, onDescri
             {formatBytes(file.size)}
             {renamed && <span title={file.name}> · renamed from {file.name}</span>}
             {tooBig && (
-              <span className="font-medium text-red-600 dark:text-red-400"> · too large (max {formatBytes(maxBytes)})</span>
+              <span className="font-medium text-red-700 dark:text-red-400"> · too large (max {formatBytes(maxBytes)})</span>
             )}
           </p>
         )}
@@ -718,10 +718,12 @@ function SelectedFileRow({ file, name, maxBytes, description, onRename, onDescri
         <button
           type="button"
           onClick={() => setDescribing(true)}
-          className="basis-full text-left text-xs font-medium text-brand-600 hover:underline sm:pl-[3.75rem] dark:text-brand-400"
-          aria-label={`Add a description for ${name}`}
+          className="flex basis-full items-center gap-1 text-left text-xs font-medium text-brand-600 hover:underline sm:pl-[3.75rem] dark:text-brand-400"
+          // The spoken name starts with the visible words, so voice control ("click Add description") works.
+          aria-label={`Add description for ${name}`}
         >
-          + Add description
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          Add description
         </button>
       )}
     </li>
@@ -760,7 +762,8 @@ function DropArea({ files, names, descriptions, config, totalSize, onAdd, onRena
   return (
     <div className="space-y-3">
       {/* One hidden <input type="file" multiple>, shared by both drop zones below. */}
-      <input {...getInputProps()} />
+      {/* aria-label: screen readers need a name for it (found by the axe accessibility check). */}
+      <input {...getInputProps({ 'aria-label': 'Choose files to share' })} />
 
       {files.length === 0 ? (
         <div {...getRootProps({ className: `${zoneBase} flex-col gap-3 px-6 py-10` })}>
@@ -804,7 +807,7 @@ function DropArea({ files, names, descriptions, config, totalSize, onAdd, onRena
             ))}
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={`text-xs ${overTotal ? 'font-medium text-red-600 dark:text-red-400' : 'text-fg-muted'}`}>
+            <p className={`text-xs ${overTotal ? 'font-medium text-red-700 dark:text-red-400' : 'text-fg-muted'}`}>
               {files.length} file{files.length === 1 ? '' : 's'} · {formatBytes(totalSize)} of{' '}
               {formatBytes(config.maxTotalSizeBytes)}
               {overTotal && ' – too large together'}

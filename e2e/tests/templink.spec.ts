@@ -179,7 +179,7 @@ test('file descriptions written while uploading appear on the download page', as
     { name: 'agenda.txt', mimeType: 'text/plain', buffer: Buffer.from('1. hello') },
     { name: 'budget.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') },
   ])
-  await page.getByRole('button', { name: 'Add a description for agenda.txt' }).click()
+  await page.getByRole('button', { name: 'Add description for agenda.txt' }).click()
   await page.getByLabel('Description for agenda.txt').fill('Read before Monday\nPages 2–3 are new')
   await page.getByRole('button', { name: 'Upload 2 files' }).click()
 
