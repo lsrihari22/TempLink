@@ -14,5 +14,7 @@ export function sendGone(res: Response, status: Exclude<FileStatus, 'active'>) {
       return sendError(res, 410, 'EXPIRED', 'File has expired');
     case 'exhausted':
       return sendError(res, 410, 'LIMIT_REACHED', 'File download limit reached');
+    case 'burned':
+      return sendError(res, 410, 'BURNED', 'This link was burned after its one download');
   }
 }

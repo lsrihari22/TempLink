@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { CircleCheck, CloudUpload, Pencil, Plus, RotateCcw, X } from 'lucide-react'
+import { CircleCheck, CloudUpload, Flame, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 
 import type { PublicConfig, UploadData } from '@templink/shared/types'
 import { uploadFormData } from '../services/api'
@@ -59,6 +59,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   // Optional per-file notes (file → text), shown under each file on the download page.
   const [descriptions, setDescriptions] = useState<Map<File, string>>(() => new Map())
   const [maxDownloads, setMaxDownloads] = useState<string | null>(null)
+  // "Burn after reading": exactly one download, then the whole link is destroyed.
+  const [burn, setBurn] = useState(false)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
   const [password, setPassword] = useState('')
@@ -71,7 +73,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
 
   const loading = state.status === 'loading'
   const canSubmit = files.length > 0 && !loading
-  const maxDownloadsValue = maxDownloads ?? String(config.defaultMaxDownloads)
+  const maxDownloadsValue = burn ? '1' : (maxDownloads ?? String(config.defaultMaxDownloads))
   const totalSize = files.reduce((sum, f) => sum + f.size, 0)
 
   const presets = useMemo(() => {
@@ -211,6 +213,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       return null
     }
     fd.append('maxDownloads', String(n))
+    if (burn) fd.append('burnAfterReading', 'true')
 
     if (selectedHours !== null) {
       // Relative expiry: the server adds the hours using its own clock.
@@ -275,6 +278,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       onSuccess?.(response.data, fd.getAll('files') as File[])
       lastFormData.current = null
       setMaxDownloads(null)
+      setBurn(false)
       setExpiry(null)
       setCustomExpiresAt('')
       setPassword('')
@@ -393,12 +397,15 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
               max={config.maxDownloadsCap}
               className={inputClasses}
               value={maxDownloadsValue}
+              disabled={burn}
               onChange={(e) => setMaxDownloads(e.target.value)}
             />
             <p className={hintClasses}>
-              {files.length > 1
-                ? `Each file, 1–${config.maxDownloadsCap}. “Download all” counts once for each file.`
-                : `Between 1 and ${config.maxDownloadsCap}. The link stops working after that.`}
+              {burn
+                ? 'Burn after reading: exactly one download.'
+                : files.length > 1
+                  ? `Each file, 1–${config.maxDownloadsCap}. “Download all” counts once for each file.`
+                  : `Between 1 and ${config.maxDownloadsCap}. The link stops working after that.`}
             </p>
           </div>
 
@@ -416,6 +423,32 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
               onChange={(e) => setPassword(e.target.value)}
             />
             <p className={hintClasses}>Recipients must enter it before they can download.</p>
+          </div>
+        </div>
+
+        <div
+          className={
+            'flex items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
+            (burn ? 'bg-orange-50 ring-orange-300 dark:bg-orange-500/10 dark:ring-orange-500/40' : 'bg-surface-muted ring-line')
+          }
+        >
+          <input
+            id="burnAfterReading"
+            type="checkbox"
+            checked={burn}
+            onChange={(e) => setBurn(e.target.checked)}
+            aria-describedby="burn-hint"
+            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-orange-600"
+          />
+          <div className="space-y-0.5">
+            <label htmlFor="burnAfterReading" className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-fg">
+              <Flame className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+              Burn after reading
+            </label>
+            <p id="burn-hint" className={hintClasses}>
+              The first download deletes the link and {files.length > 1 ? 'all the files (downloaded together as a zip)' : 'the file'}{' '}
+              straight away. For something meant for one person, once.
+            </p>
           </div>
         </div>
 

@@ -32,10 +32,12 @@ export type ShareRecord = {
   passwordHash: string | null;
   deleteKeyHash: string | null;
   senderName: string | null;
+  burnAfterReading: boolean;
   files: ShareFileRecord[];
 };
 
-export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted';
+/** 'burned' = a burn-after-reading share whose one download has happened. */
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned';
 
 export type ShareFileDTO = {
   id: string;
@@ -57,6 +59,7 @@ export type ShareInfoDTO = {
   maxDownloads: number;
   passwordProtected: boolean;
   senderName: string | null;
+  burnAfterReading: boolean;
   status: FileStatus;
 };
 
@@ -70,8 +73,10 @@ export function fileAvailable(share: Pick<ShareRecord, 'maxDownloads'>, file: Pi
  * are retired (isDeleted) for three different reasons: used up, expired, or deleted by the uploader.
  */
 export function statusOf(
-  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'>,
+  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'> & { burnAfterReading?: boolean },
 ): FileStatus {
+  // Burn after reading: ANY download (normally the one "everything" download) ends the whole link.
+  if (s.burnAfterReading && s.files.some((f) => f.downloadCount > 0)) return 'burned';
   const usedUp = s.files.length > 0 && !s.files.some((f) => fileAvailable(s, f));
   if (usedUp) return 'exhausted'; // every file's downloads are used (the share is retired right after)
   if (s.isDeleted) {
@@ -108,6 +113,7 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
     passwordHash: row.passwordHash,
     deleteKeyHash: row.deleteKeyHash,
     senderName: row.senderName,
+    burnAfterReading: row.burnAfterReading,
     files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
   };
 }
@@ -131,6 +137,7 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
     maxDownloads: s.maxDownloads,
     passwordProtected: s.passwordHash !== null,
     senderName: s.senderName,
+    burnAfterReading: s.burnAfterReading,
     status: statusOf(s),
   };
 }
@@ -151,6 +158,7 @@ export async function create(input: {
   passwordHash?: string | null;
   deleteKeyHash?: string | null;
   senderName?: string | null;
+  burnAfterReading?: boolean;
 }): Promise<ShareRecord> {
   const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
@@ -159,7 +167,8 @@ export async function create(input: {
       data: {
         token: input.token,
         expiresAt,
-        maxDownloads: input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS,
+        maxDownloads: input.burnAfterReading ? 1 : (input.maxDownloads ?? env.DEFAULT_MAX_DOWNLOADS),
+        burnAfterReading: input.burnAfterReading ?? false,
         passwordHash: input.passwordHash ?? null,
         deleteKeyHash: input.deleteKeyHash ?? null,
         senderName: input.senderName ?? null,

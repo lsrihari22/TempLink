@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Download, FileArchive, Hourglass, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { Download, FileArchive, Flame, Hourglass, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
@@ -35,6 +35,8 @@ export default function FileDownload() {
   const [password, setPassword] = useState('')
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<UiError | null>(null)
+  // This visitor clicked a download here: if the link then reports "burned", it was *their* download.
+  const [downloadedHere, setDownloadedHere] = useState(false)
   const now = useNow(1000)
   // The unlock ticket, if any: sent with /info so a password-protected share shows fresh file details.
   const ticketRef = useRef<string | undefined>(undefined)
@@ -61,6 +63,7 @@ export default function FileDownload() {
     setUnlocked(null)
     setPassword('')
     setUnlockError(null)
+    setDownloadedHere(false)
     return fetchInfo()
   }, [fetchInfo])
 
@@ -73,7 +76,10 @@ export default function FileDownload() {
   }, [expired, fetchInfo])
 
   /** After a download starts, refresh the counts shortly afterwards. */
-  const refreshSoon = () => window.setTimeout(fetchInfo, 1500)
+  const refreshSoon = () => {
+    setDownloadedHere(true)
+    window.setTimeout(fetchInfo, 1500)
+  }
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -119,6 +125,17 @@ export default function FileDownload() {
 
   if (info.status === 'error') {
     const code = info.error.code
+    if (code === 'BURNED') {
+      return downloadedHere ? (
+        <StatusCard icon={Flame} tone="orange" title="Downloaded – the link has burned">
+          <p>Your download has started. TempLink has deleted the files and this link no longer works, so keep your copy safe.</p>
+        </StatusCard>
+      ) : (
+        <StatusCard icon={Flame} tone="orange" title="This link has burned">
+          <p>{errorMessage(info.error)}</p>
+        </StatusCard>
+      )
+    }
     const retryable = code === 'NETWORK' || code === 'INTERNAL' || code === 'RATE_LIMITED'
     const icon = code === 'EXPIRED' ? Hourglass : code === 'DELETED' || code === 'LIMIT_REACHED' ? Trash2 : TriangleAlert
     return (
@@ -164,6 +181,7 @@ export default function FileDownload() {
             </p>
           </div>
         </div>
+        {info.data.burnAfterReading && <BurnNotice multiple={count > 1} />}
         {unlocked && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
             Your unlock expired. Enter the password again.
@@ -200,6 +218,7 @@ export default function FileDownload() {
   const multiple = files.length > 1
   const title = shareTitle(files)
   const anyLeft = files.some((f) => f.remainingDownloads > 0)
+  const burn = details.burnAfterReading
 
   return (
     <Card accent className="mx-auto max-w-xl space-y-6">
@@ -221,6 +240,8 @@ export default function FileDownload() {
         </div>
       </div>
 
+      {burn && <BurnNotice multiple={multiple} />}
+
       {/* One file with a note from the sender: show it prominently, as a quote. */}
       {!multiple && files[0].description && (
         <blockquote className="whitespace-pre-line rounded-xl border-l-4 border-brand-500 bg-surface-muted px-4 py-3 text-sm text-fg-soft">
@@ -231,7 +252,16 @@ export default function FileDownload() {
       <dl className={`grid gap-3 ${multiple ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
-        {multiple && <Stat label="Files" value={`${files.length} · ${details.maxDownloads} download${details.maxDownloads === 1 ? '' : 's'} each`} />}
+        {multiple && (
+          <Stat
+            label="Files"
+            value={
+              burn
+                ? `${files.length} · one download`
+                : `${files.length} · ${details.maxDownloads} download${details.maxDownloads === 1 ? '' : 's'} each`
+            }
+          />
+        )}
       </dl>
 
       <div className="space-y-2">
@@ -239,7 +269,7 @@ export default function FileDownload() {
           // One file: how many downloads are left sits right next to the button that uses one up.
           // Side by side when both fit; when the meter is long (e.g. 10 dots) they wrap into two full-width rows.
           <div className="flex flex-wrap items-stretch gap-3">
-            {!multiple && (
+            {!multiple && !burn && (
               <div className="flex grow basis-auto">
                 <DownloadsLeft left={files[0].remainingDownloads} max={details.maxDownloads} size="md" />
               </div>
@@ -271,7 +301,15 @@ export default function FileDownload() {
       {multiple && (
         <ul className="divide-y divide-line rounded-xl ring-1 ring-inset ring-line" aria-label="Files">
           {files.map((f) => (
-            <FileRow key={f.id} file={f} max={details.maxDownloads} href={fileDownloadUrl(token, f.id, ticket)} onDownload={refreshSoon} />
+            <FileRow
+              key={f.id}
+              file={f}
+              max={details.maxDownloads}
+              href={fileDownloadUrl(token, f.id, ticket)}
+              onDownload={refreshSoon}
+              // Burn after reading: one download of everything – no per-file buttons.
+              downloadable={!burn}
+            />
           ))}
         </ul>
       )}
@@ -286,7 +324,9 @@ export default function FileDownload() {
   )
 }
 
-function FileRow({ file, max, href, onDownload }: { file: FileInfoItem; max: number; href: string; onDownload: () => void }) {
+type FileRowProps = { file: FileInfoItem; max: number; href: string; onDownload: () => void; downloadable: boolean }
+
+function FileRow({ file, max, href, onDownload, downloadable }: FileRowProps) {
   const left = file.remainingDownloads
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
@@ -299,17 +339,32 @@ function FileRow({ file, max, href, onDownload }: { file: FileInfoItem; max: num
         {file.description && <p className="mt-1 whitespace-pre-line text-sm text-fg-soft">{file.description}</p>}
       </div>
       {/* Downloads left, right next to the button that uses one up. */}
-      <div className="ml-auto flex items-center gap-2">
-        <DownloadsLeft left={left} max={max} />
-        {left > 0 && (
-          // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
-          <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Download
-          </a>
-        )}
-      </div>
+      {downloadable && (
+        <div className="ml-auto flex items-center gap-2">
+          <DownloadsLeft left={left} max={max} />
+          {left > 0 && (
+            // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
+            <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Download
+            </a>
+          )}
+        </div>
+      )}
     </li>
+  )
+}
+
+function BurnNotice({ multiple }: { multiple: boolean }) {
+  return (
+    <p className="flex items-start gap-2.5 rounded-xl bg-orange-50 px-4 py-3 text-sm text-orange-900 ring-1 ring-inset ring-orange-200 dark:bg-orange-500/10 dark:text-orange-200 dark:ring-orange-500/30">
+      <Flame className="mt-0.5 h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+      <span>
+        <strong className="font-semibold">Burn after reading.</strong> This can be downloaded only once
+        {multiple ? ', all files together' : ''}. Right after that, the link and {multiple ? 'files are' : 'file is'} deleted
+        for good, so save {multiple ? 'them' : 'it'} somewhere safe.
+      </span>
+    </p>
   )
 }
 
@@ -329,12 +384,15 @@ function StatusCard({
   children,
 }: {
   icon: LucideIcon
-  tone: 'red' | 'slate'
+  tone: 'red' | 'slate' | 'orange'
   title: string
   children: ReactNode
 }) {
-  const iconColors =
-    tone === 'red' ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : 'bg-hover text-fg-muted'
+  const iconColors = {
+    red: 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400',
+    orange: 'bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400',
+    slate: 'bg-hover text-fg-muted',
+  }[tone]
   return (
     <Card className="mx-auto max-w-xl text-center">
       <span className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${iconColors}`}>

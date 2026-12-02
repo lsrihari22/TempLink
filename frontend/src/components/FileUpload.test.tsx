@@ -331,6 +331,36 @@ describe('FileUpload', () => {
     expect(sent().get('expiresInHours')).toBe('6')
   })
 
+  it('burn after reading locks max downloads to 1 and is sent; it resets after the upload', async () => {
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { user, onSuccess, pick, submit, sent } = await setup()
+    await pick(file('a.txt'))
+    await user.clear(screen.getByLabelText('Max downloads'))
+    await user.type(screen.getByLabelText('Max downloads'), '5')
+
+    const burn = screen.getByRole('checkbox', { name: 'Burn after reading' })
+    expect(burn).toHaveAccessibleDescription(/first download deletes the link and the file/)
+    await user.click(burn)
+    expect(screen.getByLabelText('Max downloads')).toBeDisabled()
+    expect(screen.getByLabelText('Max downloads')).toHaveValue(1)
+    await submit()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().get('burnAfterReading')).toBe('true')
+    expect(sent().get('maxDownloads')).toBe('1')
+    expect(screen.getByRole('checkbox', { name: 'Burn after reading' })).not.toBeChecked()
+    expect(screen.getByLabelText('Max downloads')).toHaveValue(2) // back to the server default
+  })
+
+  it('does not send burnAfterReading when it is off', async () => {
+    vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
+    const { onSuccess, pick, submit, sent } = await setup()
+    await pick(file('a.txt'))
+    await submit()
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(sent().get('burnAfterReading')).toBeNull()
+  })
+
   it('sends an absolute date for a custom expiry', async () => {
     vi.mocked(api.uploadFormData).mockResolvedValue({ data: UPLOADED })
     const { user, onSuccess, pick, submit, sent } = await setup()

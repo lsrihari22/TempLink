@@ -30,6 +30,7 @@ function info(overrides: Partial<FileInfoData> = {}): FileInfoData {
     maxDownloads: 2,
     passwordProtected: false,
     senderName: null,
+    burnAfterReading: false,
     status: 'active',
     ...overrides,
   }
@@ -119,6 +120,48 @@ describe('FileDownload', () => {
     const rows = within(await screen.findByRole('list', { name: 'Files' })).getAllByRole('listitem')
     expect(within(rows[0]).getByText('Agenda')).toBeInTheDocument()
     expect(rows[1]).not.toHaveTextContent('Agenda')
+  })
+
+  it('burn after reading: warns first; several files offer only "Download all"', async () => {
+    const files = [item('f1', 'a.txt', 1, 0, 1), item('f2', 'b.txt', 1, 0, 1)]
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: info({ files, maxDownloads: 1, burnAfterReading: true }) })
+    renderAt(`/${TOKEN}`)
+
+    expect(await screen.findByText(/This can be downloaded only once, all files together/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download all (.zip)' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download a.txt' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/downloads left/)).not.toBeInTheDocument()
+  })
+
+  it('burn after reading: after your own download the page says the link burned', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getInfo)
+      .mockResolvedValueOnce({ data: info({ maxDownloads: 1, burnAfterReading: true }) })
+      .mockResolvedValueOnce({ error: { code: 'BURNED', message: 'burned' } })
+    renderAt(`/${TOKEN}`)
+
+    expect(await screen.findByText(/Burn after reading\./)).toBeInTheDocument()
+    expect(screen.queryByText(/downloads left/)).not.toBeInTheDocument() // the warning replaces the meter
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await user.click(screen.getByRole('link', { name: 'Download file' }))
+    await vi.advanceTimersByTimeAsync(1600)
+    vi.useRealTimers()
+    expect(await screen.findByRole('heading', { name: 'Downloaded – the link has burned' })).toBeInTheDocument()
+  })
+
+  it('burn after reading: someone who arrives too late is told why', async () => {
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ error: { code: 'BURNED', message: 'burned' } })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByRole('heading', { name: 'This link has burned' })).toBeInTheDocument()
+    expect(screen.getByText(/Someone already downloaded it/)).toBeInTheDocument()
+  })
+
+  it('a locked burn link warns before the password is entered', async () => {
+    const locked = info({ passwordProtected: true, files: [], fileCount: 1, totalSize: null, burnAfterReading: true })
+    vi.mocked(api.getInfo).mockResolvedValueOnce({ data: locked })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByRole('heading', { name: 'Password required' })).toBeInTheDocument()
+    expect(screen.getByText(/This can be downloaded only once\./)).toBeInTheDocument()
   })
 
   it('anonymous shares say "Someone"', async () => {

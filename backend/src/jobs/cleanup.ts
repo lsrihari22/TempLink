@@ -104,13 +104,20 @@ export async function runOnce(): Promise<CleanupStats> {
       if (rows.length < opts.batchSize || ok === 0) break; // ok === 0: nothing progressed, avoid spinning
     }
 
-    // 2) Shares where EVERY file has used up its downloads (the download route normally retires these itself)
+    // 2) Shares where EVERY file has used up its downloads, or burn-after-reading shares downloaded once
+    //    (the download route normally retires these itself; this catches e.g. a crash in between)
     while (true) {
       const tokens = await prisma.$queryRaw<{ token: string }[]>`
         SELECT s."token" FROM "shares" s
         WHERE NOT s."isDeleted"
-          AND NOT EXISTS (
-            SELECT 1 FROM "share_files" f WHERE f."shareId" = s."id" AND f."downloadCount" < s."maxDownloads"
+          AND (
+            NOT EXISTS (
+              SELECT 1 FROM "share_files" f WHERE f."shareId" = s."id" AND f."downloadCount" < s."maxDownloads"
+            )
+            OR (
+              s."burnAfterReading"
+              AND EXISTS (SELECT 1 FROM "share_files" f WHERE f."shareId" = s."id" AND f."downloadCount" > 0)
+            )
           )
           AND (s."lastDownloadAt" IS NULL OR s."lastDownloadAt" < ${graceCutoff})
         ORDER BY s."createdAt" ASC

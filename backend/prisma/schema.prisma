@@ -27,6 +27,9 @@ model Share {
   deleteKeyHash  String?
   /// Optional name the uploader typed ("Sri"), shown on the download page. Max 60 characters.
   senderName     String?
+  /// "Burn after reading": the FIRST download (of everything) destroys the whole link right away.
+  /// Always stored with maxDownloads = 1.
+  burnAfterReading Boolean   @default(false)
   files          ShareFile[]
 
   @@index([expiresAt])

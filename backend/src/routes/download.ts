@@ -60,14 +60,20 @@ async function loadShare(req: Request, res: Response): Promise<ShareRecord | nul
   return share;
 }
 
-/** After a successful download: delete blobs whose limit is now reached; retire the share if all are. */
+/**
+ * After a successful download: delete blobs whose limit is now reached; retire the share if all are.
+ * Burn after reading: delete EVERY blob and retire the share at once – nothing is left on the server.
+ */
 async function afterDownload(token: string) {
   const share = await get(token);
   if (!share) return;
   for (const f of share.files) {
-    if (!fileAvailable(share, f)) await storageService.delete(f.storageKey).catch((e) => console.error('blob delete failed:', e));
+    if (share.burnAfterReading || !fileAvailable(share, f)) {
+      await storageService.delete(f.storageKey).catch((e) => console.error('blob delete failed:', e));
+    }
   }
-  if (statusOf(share) === 'exhausted') await markDeleted(token);
+  const status = statusOf(share);
+  if (status === 'exhausted' || status === 'burned') await markDeleted(token);
 }
 
 /** Answer for "nothing could be claimed": figure out the freshest reason. */
@@ -170,6 +176,10 @@ router.get('/file/:token/files/:fileId/download', validateTokenParam, async (req
   if (!share) return;
   const file = share.files.find((f) => f.id === String(req.params.fileId));
   if (!file) return sendError(res, 404, 'NOT_FOUND', 'File not found in this share');
+  // One download burns the whole link, so picking a single file would destroy the others unseen.
+  if (share.burnAfterReading && share.files.length > 1) {
+    return sendError(res, 400, 'BAD_REQUEST', 'This link can be downloaded only once, as a whole: use "Download all"');
+  }
   if (!fileAvailable(share, file)) return sendGone(res, 'exhausted');
   return sendSingle(res, share, file);
 });
