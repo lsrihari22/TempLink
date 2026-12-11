@@ -41,6 +41,9 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
   `maxDownloads?`, `password?`) streams to `<storage>/_tmp`, is validated, then atomically moved to
   `<storage>/YYYY/MM/DD/<token>_<n>.<ext>`. All files form one **share** (one link); limits: `MAX_FILE_SIZE_MB` per file,
   `MAX_TOTAL_SIZE_MB` together. Invalid options or files delete every uploaded file again. (The old single `file` field still works.)
+- **Storage cap**: everything stored on the server together may not exceed `MAX_STORAGE_MB` (default 5120 = 5 GB;
+  `0` = no limit). An upload that would pass it gets `507 STORAGE_FULL` ("try again later"). Space comes back as
+  files are used up, deleted, or expired and swept by the cleanup job.
 - **Limits** are enforced server-side and published at `GET /api/config`; the UI reads them from there.
   Expiry can be at most `MAX_EXPIRY_HOURS` (default 7 days).
 - **Download counting** is per file: `maxDownloads` applies to each file, and "download all" (a zip streamed with
@@ -79,6 +82,19 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 
 Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.
 Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`.
+
+## Running in production (tried locally)
+
+```bash
+pnpm build                                     # backend/dist (plain JS) + frontend/dist (static files)
+pnpm --filter backend migrate:deploy           # apply migrations to the production database
+NODE_ENV=production DOWNLOAD_SIGNING_SECRET=<64 hex chars> node backend/dist/index.js
+```
+
+Serve `frontend/dist` from the same origin with `/api` forwarded to the backend (reverse proxy), or build it with
+`VITE_API_URL` and set `CORS_ORIGINS`. To try that locally: `API_PROXY_TARGET=http://localhost:3000 npx vite preview`
+in `frontend/`. Without a secret of at least 32 characters the server refuses to start in production; `/healthz`
+(alive) and `/readyz` (database reachable) are for the host's health checks.
 
 ## Scripts
 

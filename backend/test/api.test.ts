@@ -545,6 +545,23 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     await eventually(() => storedFiles().length === 0);
   });
 
+  it('the server-wide storage cap refuses uploads once full, and frees up as links end', async () => {
+    const mb900 = { content: Buffer.alloc(900 * 1024, 1), contentType: 'application/octet-stream' };
+    const first = await uploadToken({ maxDownloads: '1' }, { name: 'a.bin', ...mb900 });
+    await uploadToken({}, { name: 'b.bin', ...mb900 }); // 1.8 MB of 2 MB stored
+
+    const full = await upload({}, { name: 'c.bin', ...mb900 });
+    assert.equal(full.status, 507);
+    assert.equal(full.body.error.code, 'STORAGE_FULL');
+    assert.equal(await prisma.share.count(), 2);
+    await eventually(() => storedFiles().length === 2); // only the two earlier files; the rejected one is gone
+
+    // A used-up file no longer counts: its space is free again.
+    assert.equal((await download(first)).status, 200);
+    const again = await upload({}, { name: 'c.bin', ...mb900 });
+    assert.equal(again.status, 200);
+  });
+
   // ---------------------------------------------------------------- live status (My links)
 
   it('POST /api/status reports several shares at once, without file names', async () => {

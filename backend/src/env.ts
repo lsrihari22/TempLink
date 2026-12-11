@@ -69,6 +69,9 @@ export const env = {
   MAX_FILE_SIZE_BYTES: toInt(process.env.MAX_FILE_SIZE_MB, 50) * 1024 * 1024, // per file
   MAX_FILES: toInt(process.env.MAX_FILES, 10), // files per share
   MAX_TOTAL_SIZE_BYTES: toInt(process.env.MAX_TOTAL_SIZE_MB, 100) * 1024 * 1024, // all files of one upload together
+  // Everything stored on the server together (all live shares). 0 = no limit. Protects the disk from
+  // being filled up by many uploads, each within its own limits.
+  MAX_STORAGE_BYTES: toInt(process.env.MAX_STORAGE_MB, 5120, 0) * 1024 * 1024,
   ALLOWED_MIME_SET: toListSet(process.env.ALLOWED_MIME),
   ALLOWED_EXT_SET: toListSet(process.env.ALLOWED_EXTS),
 

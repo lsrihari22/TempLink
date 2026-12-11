@@ -111,5 +111,9 @@
 - `e2e/tests/a11y.spec.ts`: axe (`@axe-core/playwright`) scans every page (upload form empty and filled in, share panel, My links, delete confirmation, download pages, burn page, password page, ended links) against WCAG 2.1 A/AA, in both dark and light theme.
 - Fixed what it found: the hidden file input now has a name; the "Add description" button's spoken name contains its visible text (voice control); small green/red text uses a darker shade in the light theme (contrast ≥ 4.5:1).
 
+## Storage cap and production trial run (follow-up)
+- `MAX_STORAGE_MB` (default 5120, `0` = off): a server-wide limit on everything stored. Usage is summed from the database (files of live links that still have downloads left; expired links count until swept). An upload that would pass it is refused with `507 STORAGE_FULL` and its temporary files are removed; the UI says the server is full and to try later.
+- Production build tried end to end on a local machine: refuses to start without `DOWNLOAD_SIGNING_SECRET`, `/healthz` and `/readyz` answer, migrations up to date, upload → preview → download through the built site with no console errors, foreign origins get no CORS access, security headers present. README has a "Running in production" section.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`.
