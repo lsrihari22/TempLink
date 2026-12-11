@@ -253,11 +253,13 @@ export default function FileDownload() {
         </blockquote>
       )}
 
-      <dl className={`grid gap-3 ${multiple ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      {/* Phones: size + expiry side by side, "Files" on its own full-width row (it's the longest text). */}
+      <dl className={`grid gap-3 ${multiple ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'}`}>
         <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
         {multiple && (
           <Stat
+            className="col-span-2 sm:col-span-1"
             label="Files"
             value={
               burn
@@ -396,9 +398,9 @@ function BurnNotice({ multiple }: { multiple: boolean }) {
   )
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value, hint, className = '' }: { label: string; value: string; hint?: string; className?: string }) {
   return (
-    <div className="rounded-xl bg-surface-muted px-3 py-3 ring-1 ring-inset ring-line" title={hint}>
+    <div className={`rounded-xl bg-surface-muted px-3 py-3 ring-1 ring-inset ring-line ${className}`} title={hint}>
       <dt className="text-xs font-medium text-fg-muted">{label}</dt>
       <dd className="mt-1 truncate text-sm font-semibold tabular-nums text-fg">{value}</dd>
     </div>

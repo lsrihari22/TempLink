@@ -1,27 +1,98 @@
 # TempLink
 
-Share one or more files with a single link that expires - after a time limit, a download limit, or both - optionally
-behind a password. Recipients download files one by one or all at once as a zip.
+**Share files with a link that cleans up after itself.** Upload one or more files, get a single link, and choose
+when it dies: after a time limit, after a number of downloads, or after the very first one ("burn after reading").
+Add a password if you like. No accounts, nothing left behind.
 
-## Layout
+[![CI](https://github.com/lsrihari22/TempLink/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/lsrihari22/TempLink/actions/workflows/ci.yml)
+&nbsp;TypeScript · React 19 · Express 5 · PostgreSQL · Prisma · Tailwind · 232 automated tests
+
+<p align="center">
+  <img src="docs/screenshots/1-upload.png" alt="Upload form with three files, a description, sender name and download limit (dark theme)" width="49%">
+  <img src="docs/screenshots/3-download-light.png" alt="Download page with image and PDF previews and per-file download counters (light theme)" width="49%">
+</p>
+
+## What it does
+
+| For the sender | For the recipient |
+|---|---|
+| Drop, paste or pick up to 10 files – they all go behind **one link** | Sees who sent it, what's inside and how long it lasts |
+| Expiry (1 hour … 7 days) and a **download limit** per file | **Previews** of images and PDFs before downloading |
+| Optional **password**, sender name, and a note per file | Download one file, or **everything as a zip** |
+| **Burn after reading**: the first download destroys the link | A clear reason when a link is gone (expired, used up, deleted, burned) |
+| Copy, QR code, Email/WhatsApp; **delete early** at any time | Works on phones; dark, light or system theme |
+| **My links**: live status, and a pop-up when someone downloads | |
+
+<p align="center">
+  <img src="docs/screenshots/2-share.png" alt="Share panel with the link, Copy button, QR code and live status badges" width="49%">
+  <img src="docs/screenshots/5-burn.png" alt="Burn after reading warning on the download page" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/4-password.png" alt="Password-protected link asking for the password" width="49%">
+  <img src="docs/screenshots/6-my-links.png" alt="My links list with live statuses and the How it works section" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/7-phone.png" alt="Download page on a phone" width="260">
+</p>
+
+## Engineering highlights
+
+The interesting problems, and how they're solved:
+
+- **Download limits that hold under concurrency.** Two people clicking at the same moment must not both get the last
+  download. Counting is one conditional SQL `UPDATE … WHERE downloadCount < maxDownloads RETURNING id`, so the database
+  decides atomically – tested with 10 simultaneous requests against a limit of 3 (exactly 3 win).
+  [`fileService.consumeFiles`](backend/src/services/fileService.ts)
+- **Fair counting.** If the *server* fails mid-stream, the download is given back; if the *client* disconnects, it stays
+  used. Clean-up runs on the response's `close` event, not `finish` – a CI-only flaky test revealed that `finish`
+  never fires when the client hangs up first. [`routes/download.ts`](backend/src/routes/download.ts)
+- **Passwords without sessions.** scrypt-hashed passwords; unlocking returns a short-lived HMAC-signed ticket bound to
+  that one link, so downloads stay plain URLs. Guessing is rate-limited per link. File names stay hidden until unlocked.
+  [`utils/ticket.ts`](backend/src/utils/ticket.ts) · [`utils/password.ts`](backend/src/utils/password.ts)
+- **Previews that can't leak the file.** The *uploader's browser* draws a small JPEG (canvas for images, pdf.js for a
+  PDF's first page, loaded only when needed). The server never parses images or PDFs, re-checks every preview's magic
+  bytes and size, and serves it with the same rules as the file. Showing the real file would let anyone bypass the
+  download limit. [`utils/thumbnail.ts`](frontend/src/utils/thumbnail.ts)
+- **Don't trust the upload.** File types are detected from the bytes (a renamed `.exe` can't pose as a PDF), names are
+  sanitised (no path tricks, unique inside zips), and every rejection deletes what was already written to disk.
+  A server-wide storage cap stops anyone filling the disk.
+- **No accounts, still private.** The uploader gets a secret delete key (only its SHA-256 is stored) kept in their
+  browser; "My links" polls one batched status endpoint that never returns file names.
+- **Built to be run.** Single config module with production checks (refuses to start without a signing secret),
+  health/readiness endpoints, graceful shutdown, security headers, rate limits, and a cleanup job that never deletes
+  a file mid-download.
+
+## Quality
+
+| | |
+|---|---|
+| **Backend** | 84 tests – unit + integration (supertest against a real PostgreSQL) |
+| **Frontend** | 122 tests – Vitest + Testing Library (components, hooks, utils) |
+| **Browser** | 26 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
+| **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build – on every pull request and push to `master` |
+
+## Tech stack
+
+pnpm monorepo · **Frontend** React 19, Vite, Tailwind CSS, lucide icons, pdf.js · **Backend** Node 22, Express 5,
+Prisma 6, PostgreSQL, multer, archiver, helmet, express-rate-limit · **Tests** node:test, supertest, Vitest,
+Testing Library, Playwright, axe-core
 
 | Package    | What                                                                        |
 | ---------- | --------------------------------------------------------------------------- |
-| `backend/` | Express 5 + Prisma (Postgres) API, local-disk storage, cleanup job          |
-| `frontend/`| Vite + React 19 + Tailwind UI                                               |
-| `shared/`  | API types shared with the frontend (backend mirrors them; it does not import)|
+| `backend/` | Express API, Prisma (PostgreSQL), local-disk storage, cleanup job           |
+| `frontend/`| React UI                                                                    |
+| `shared/`  | API types shared by frontend and backend                                    |
 | `e2e/`     | Playwright browser tests (own backend + frontend on ports 3100/5174)        |
 
-## Quick start
+## Run it locally
 
-Requires Node 22+, pnpm 10+, Docker (for Postgres).
+Requires Node 22+, pnpm 10+ and PostgreSQL (installed locally, or `docker compose up -d` for one on :5432).
 
 ```bash
 pnpm install
-docker compose up -d                      # Postgres on :5432
-cp backend/.env.example backend/.env      # then edit if needed
+cp backend/.env.example backend/.env      # set DATABASE_URL (and TEST_DATABASE_URL for tests)
 pnpm --filter backend prisma:generate
-pnpm --filter backend migrate:dev         # applies migrations
+pnpm --filter backend migrate:deploy      # create the tables
 pnpm dev                                  # frontend :5173, backend :3000
 ```
 
@@ -31,11 +102,7 @@ Open http://localhost:5173. In dev, Vite proxies `/api` to the backend, so no CO
 (e.g. `http://192.168.1.20:5173`) on both the PC and the phone – share links and QR codes then use that address.
 Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the firewall. Only use this on networks you trust.
 
-Production build: `pnpm build`, then `pnpm --filter backend migrate:deploy && pnpm --filter backend start`.
-Set `DOWNLOAD_SIGNING_SECRET` (>= 32 chars) in production, and either serve the built frontend and `/api` from the
-same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIGINS` on the backend.
-
-## How it works
+## How it works (details)
 
 - **Upload** (`POST /api/upload`, multipart: `files` (repeatable, up to `MAX_FILES`), `expiresAt?` or `expiresInHours?`,
   `maxDownloads?`, `password?`) streams to `<storage>/_tmp`, is validated, then atomically moved to
@@ -53,6 +120,13 @@ same origin or set `VITE_API_URL` (include `/api`) at build time plus `CORS_ORIG
 - **Passwords** are hashed with scrypt. `POST /api/file/:token/unlock {password}` returns a short-lived
   (default 5 min) HMAC-signed ticket bound to that token; the download URL needs `?ticket=`. Unlock attempts are
   rate-limited per client + token. File names/sizes of a locked share are hidden until unlocked (`/info?ticket=` shows them).
+- **Burn after reading** (`burnAfterReading=true`): forces one download; right after it every file is deleted and the
+  link answers 410 `BURNED`. With several files only "download all" is allowed, so one click can't destroy files unseen.
+- **Previews**: the uploader's browser sends small JPEGs in the multipart field `thumbnails` (file name = index of its
+  file, e.g. `1.jpg`); the server checks index, size (≤ 256 KB) and magic bytes. Served without counting a download,
+  with the same rules as the file. Burn links get none.
+- **Sender name and descriptions**: `senderName` (≤ 60 chars) and `fileDescriptions` (JSON array, ≤ 300 chars each),
+  cleaned server-side; descriptions are hidden on locked links until unlocked.
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
@@ -72,8 +146,9 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | --------------------------------------- | -------------------------------------------------------------------- |
 | `GET /healthz`, `GET /readyz`           | liveness / readiness (DB ping, 503 while draining)                   |
 | `GET /api/config`                       | public limits                                                        |
-| `POST /api/upload`                      | see above                                                            |
-| `GET /api/file/:token/info[?ticket]`    | files + per-file counts; 404 `NOT_FOUND`; 410 `DELETED` / `EXPIRED` / `LIMIT_REACHED` |
+| `POST /api/upload`                      | see above; 400 invalid options/files, 507 `STORAGE_FULL`             |
+| `GET /api/file/:token/info[?ticket]`    | files + per-file counts; 404 `NOT_FOUND`; 410 `DELETED` / `EXPIRED` / `LIMIT_REACHED` / `BURNED` |
+| `GET /api/file/:token/thumbnails/:fileId[?ticket]` | preview picture; no download counted; 404 if none or the file is used up |
 | `POST /api/file/:token/unlock`          | 401 `INVALID_PASSWORD`; returns `{ ticket, ticketExpiresAt, file }`  |
 | `GET /api/file/:token/download[?ticket]`| the file (one-file share) or a zip of all files with downloads left; 401 `PASSWORD_REQUIRED` |
 | `GET /api/file/:token/files/:fileId/download[?ticket]` | one file of the share; 410 `LIMIT_REACHED` if that file is used up |
@@ -98,22 +173,18 @@ in `frontend/`. Without a secret of at least 32 characters the server refuses to
 
 ## Scripts
 
-`pnpm dev | build | test | typecheck | lint | cleanup`. Backend extras: `migrate:dev`, `migrate:deploy`, `studio`.
+`pnpm dev | dev:lan | build | test | e2e | typecheck | lint | cleanup`. Backend extras: `migrate:dev`, `migrate:deploy`, `studio`.
 
 ## Tests
 
-`pnpm e2e` runs the browser end-to-end tests (Playwright, Chromium): upload → share → download, password unlock,
-early delete, refresh, non-ASCII names. It starts its own servers against `TEST_DATABASE_URL`, so it never touches
-your dev servers or data. First time only: `pnpm --filter e2e exec playwright install chromium`.
+`pnpm test` runs every package's tests. Backend: unit tests, plus integration tests (`backend/test/api.test.ts`) when
+`TEST_DATABASE_URL` is set (shell or `backend/.env`) – they drive the real API with supertest against a real Postgres.
+The test database is **wiped before every test**, so its name must contain `test`
+(`CREATE DATABASE templink_test;`). Frontend: Vitest + React Testing Library in jsdom with the API mocked.
 
-`pnpm test` runs every package's tests: backend (below) and frontend (Vitest + React Testing Library in jsdom:
-formatters, the `useNow` hook, and the upload, share/delete and download components with the API mocked).
-
-`pnpm test` runs unit tests and, when `TEST_DATABASE_URL` is set (shell or `backend/.env`), integration tests
-(`backend/test/api.test.ts`) that drive the real API with supertest against a real Postgres: upload/info/download,
-concurrent downloads vs. `maxDownloads`, expiry, password + ticket flow, unlock rate limit, cleanup of rejected uploads,
-non-ASCII filenames, and the cleanup job. The test database is **wiped before every test**, so its name must contain
-`test`. Create it once with `CREATE DATABASE templink_test;`. CI runs these against a throwaway Postgres service.
+`pnpm e2e` runs the Playwright browser tests (Chromium), including the accessibility scan. It starts its own servers
+against `TEST_DATABASE_URL`, so it never touches your dev servers or data.
+First time only: `pnpm --filter e2e exec playwright install chromium`.
 
 ## Known limitations / roadmap
 
