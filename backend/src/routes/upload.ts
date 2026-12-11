@@ -65,6 +65,13 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
     return sendError(res, 400, 'INVALID_FILE', `Files are too large together (max ${mb(env.MAX_TOTAL_SIZE_BYTES)} MB in total)`);
   }
 
+  // Server-wide storage cap: checked after the upload arrived (the temporary copies are removed again).
+  // Two uploads at the same moment can both pass and overshoot by one upload at most – acceptable.
+  if (env.MAX_STORAGE_BYTES > 0 && (await fileService.storedBytes()) + totalSize > env.MAX_STORAGE_BYTES) {
+    discardUploadedFiles(req);
+    return sendError(res, 507, 'STORAGE_FULL', 'The server is out of space for new uploads right now');
+  }
+
   const validated = (res.locals.validatedUpload ?? {}) as ValidatedUpload;
   if (validated.descriptions && validated.descriptions.length > files.length) {
     discardUploadedFiles(req);

@@ -13,7 +13,9 @@ export type ErrorCode =
   | 'PASSWORD_REQUIRED'
   | 'INVALID_PASSWORD'
   | 'FORBIDDEN'
-  | 'BURNED';
+  | 'BURNED'
+  /** 507: the server-wide storage cap (MAX_STORAGE_MB) is reached; try again later. */
+  | 'STORAGE_FULL';
 
 export type ApiError = { error: { code: ErrorCode; message: string } };
 export type ApiSuccess<T> = { data: T };

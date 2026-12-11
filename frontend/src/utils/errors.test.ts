@@ -7,6 +7,7 @@ describe('errorMessage', () => {
     expect(errorMessage({ code: 'FORBIDDEN', message: 'Invalid delete key' })).toBe(
       'You are not allowed to delete this file.',
     )
+    expect(errorMessage({ code: 'STORAGE_FULL', message: 'out of space' })).toMatch(/server is full/)
   })
 
   it("prefers the server's specific message for validation errors", () => {

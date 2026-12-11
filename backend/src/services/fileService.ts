@@ -222,6 +222,21 @@ export async function getMany(tokens: string[]): Promise<ShareRecord[]> {
   return rows.map(mapShare);
 }
 
+/**
+ * Bytes of files still kept on the server: files of live shares that have downloads left. (Used-up files
+ * and deleted/burned shares have had their blobs removed. Expired shares count until the cleanup job
+ * removes them, because their files are still on disk.) Preview pictures (≤ 256 KB each) are not counted.
+ */
+export async function storedBytes(): Promise<number> {
+  const rows = await prisma.$queryRaw<{ total: bigint | null }[]>`
+    SELECT SUM(sf."fileSize")::bigint AS total
+    FROM "share_files" AS sf
+    JOIN "shares" AS s ON s."id" = sf."shareId"
+    WHERE NOT s."isDeleted" AND sf."downloadCount" < s."maxDownloads"
+  `;
+  return Number(rows[0]?.total ?? 0);
+}
+
 /** Remember that a download is starting (the cleanup job won't delete files mid-stream). */
 async function touchLastDownload(token: string) {
   await prisma.$executeRaw`
