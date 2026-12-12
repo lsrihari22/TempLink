@@ -70,6 +70,8 @@ export type UploadData = {
   senderName?: string | null;
   /** One download destroys the whole link. Older saved entries may lack it. */
   burnAfterReading?: boolean;
+  encrypted?: boolean;
+  encryptionKey?: string;
   /** Secret that lets the uploader delete the share early. Shown once, never stored in plain text. */
   deleteKey: string;
 };
@@ -91,6 +93,8 @@ export type FileInfoData = {
   senderName: string | null;
   /** One download destroys the whole link (shown as a warning, also while locked). */
   burnAfterReading: boolean;
+  encrypted?: boolean;
+  encryptedManifest?: string | null;
   status: FileStatus;
 };
 

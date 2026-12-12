@@ -35,6 +35,7 @@ export type ShareRecord = {
   deleteKeyHash: string | null;
   senderName: string | null;
   burnAfterReading: boolean;
+  encryptedManifest: string | null;
   files: ShareFileRecord[];
 };
 
@@ -64,6 +65,8 @@ export type ShareInfoDTO = {
   passwordProtected: boolean;
   senderName: string | null;
   burnAfterReading: boolean;
+  encrypted: boolean;
+  encryptedManifest: string | null;
   status: FileStatus;
 };
 
@@ -119,6 +122,7 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
     deleteKeyHash: row.deleteKeyHash,
     senderName: row.senderName,
     burnAfterReading: row.burnAfterReading,
+    encryptedManifest: row.encryptedManifest,
     files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
   };
 }
@@ -154,6 +158,8 @@ export function toInfo(s: ShareRecord): ShareInfoDTO {
     passwordProtected: s.passwordHash !== null,
     senderName: s.senderName,
     burnAfterReading: s.burnAfterReading,
+    encrypted: s.encryptedManifest !== null,
+    encryptedManifest: s.encryptedManifest,
     status: statusOf(s),
   };
 }
@@ -176,6 +182,7 @@ export async function create(input: {
   deleteKeyHash?: string | null;
   senderName?: string | null;
   burnAfterReading?: boolean;
+  encryptedManifest?: string | null;
 }): Promise<ShareRecord> {
   const expiresAt = input.expiresAt ?? new Date(Date.now() + env.DEFAULT_EXPIRY_HOURS * 60 * 60 * 1000);
   try {
@@ -189,6 +196,7 @@ export async function create(input: {
         passwordHash: input.passwordHash ?? null,
         deleteKeyHash: input.deleteKeyHash ?? null,
         senderName: input.senderName ?? null,
+        encryptedManifest: input.encryptedManifest ?? null,
         files: {
           create: input.files.map((f, position) => ({
             position,
