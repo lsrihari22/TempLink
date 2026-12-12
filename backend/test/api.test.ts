@@ -855,6 +855,97 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal((await info(token)).body.data.files[0].mimeType, 'text/csv');
   });
 
+  // ---------------------------------------------------------------- end-to-end encrypted shares
+
+  const MANIFEST = 'M'.repeat(64);
+  const SEALED_A = Buffer.concat([Buffer.alloc(28, 7), Buffer.from('sealed-a')]);
+  const SEALED_B = Buffer.concat([Buffer.alloc(28, 9), Buffer.from('sealed-b')]);
+  const sealedFiles = (): FileSpec[] => [
+    { name: '0.bin', content: SEALED_A, contentType: 'application/octet-stream' },
+    { name: '1.bin', content: SEALED_B, contentType: 'application/octet-stream' },
+  ];
+
+  it('encrypted upload: the server stores neutral names, no type and the sealed manifest', async () => {
+    const res = await upload({ encrypted: 'true', encryptedManifest: MANIFEST }, sealedFiles());
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.encrypted, true);
+    assert.deepEqual(
+      res.body.data.files.map((f: { originalName: string; mimeType: string }) => [f.originalName, f.mimeType]),
+      [
+        ['file-1.bin', 'application/octet-stream'],
+        ['file-2.bin', 'application/octet-stream'],
+      ],
+    );
+    const shown = await info(res.body.data.token);
+    assert.equal(shown.body.data.encrypted, true);
+    assert.equal(shown.body.data.encryptedManifest, MANIFEST);
+    assert.equal(shown.body.data.senderName, null);
+  });
+
+  it('plain uploads report encrypted: false and no manifest', async () => {
+    const token = await uploadToken();
+    const shown = await info(token);
+    assert.equal(shown.body.data.encrypted, false);
+    assert.equal(shown.body.data.encryptedManifest, null);
+  });
+
+  it('encrypted downloads return the sealed bytes; "download all" zips them under the neutral names', async () => {
+    const token = (await upload({ encrypted: 'true', encryptedManifest: MANIFEST }, sealedFiles())).body.data.token;
+    const files = await shareFiles(token);
+    const one = await downloadOne(token, files[1].id).buffer(true).parse(binary);
+    assert.equal(one.status, 200);
+    assert.deepEqual(one.body, SEALED_B);
+    const zip = await downloadZip(token);
+    assert.equal(zip.status, 200);
+    const entries = unzipSync(new Uint8Array(zip.body));
+    assert.deepEqual(Object.keys(entries).sort(), ['file-1.bin', 'file-2.bin']);
+    assert.deepEqual(Buffer.from(entries['file-1.bin']), SEALED_A);
+  });
+
+  it('a password-protected encrypted share hides its manifest until unlocked', async () => {
+    const token = (await upload({ encrypted: 'true', encryptedManifest: MANIFEST, password: 'secret1' }, sealedFiles())).body
+      .data.token;
+    const locked = await info(token);
+    assert.equal(locked.body.data.encrypted, true);
+    assert.equal(locked.body.data.encryptedManifest, null);
+    const ticket = (await unlock(token, 'secret1')).body.data.ticket;
+    assert.equal((await info(token, ticket)).body.data.encryptedManifest, MANIFEST);
+  });
+
+  it('encrypted previews are stored without an image check but still size-limited', async () => {
+    const sealedPreview = { name: '0.bin', content: Buffer.alloc(300, 3), contentType: 'application/octet-stream' };
+    const ok = await uploadWithPreviews({ encrypted: 'true', encryptedManifest: MANIFEST }, sealedFiles(), [sealedPreview]);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(
+      ok.body.data.files.map((f: { hasPreview: boolean }) => f.hasPreview),
+      [true, false],
+    );
+    const files = await shareFiles(ok.body.data.token);
+    const pic = await thumbnail(ok.body.data.token, files[0].id);
+    assert.equal(pic.status, 200);
+    assert.equal(pic.headers['content-type'], 'application/octet-stream');
+    assert.deepEqual(pic.body, Buffer.alloc(300, 3));
+
+    const tooBig = { name: '0.bin', content: Buffer.alloc(256 * 1024 + 29, 3), contentType: 'application/octet-stream' };
+    const refused = await uploadWithPreviews({ encrypted: 'true', encryptedManifest: MANIFEST }, sealedFiles(), [tooBig]);
+    assert.equal(refused.status, 400);
+    assert.equal(await prisma.share.count(), 1);
+  });
+
+  it('plain uploads still reject a preview that is not a real image', async () => {
+    const fake = { name: '0.bin', content: Buffer.alloc(300, 3), contentType: 'application/octet-stream' };
+    const res = await uploadWithPreviews({}, [{ name: 'a.txt', content: 'hi' }], [fake]);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'INVALID_FILE');
+  });
+
+  it('encrypted uploads refuse a plain sender name', async () => {
+    const res = await upload({ encrypted: 'true', encryptedManifest: MANIFEST, senderName: 'Sri' }, sealedFiles());
+    assert.equal(res.status, 400);
+    assert.equal(await prisma.share.count(), 0);
+    await eventually(() => storedFiles().length === 0);
+  });
+
   // ---------------------------------------------------------------- cleanup job
 
   it('a share removed after expiring still reports EXPIRED; a deleted one reports DELETED', async () => {

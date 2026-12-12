@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Download, FileArchive, Flame, Hourglass, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { Download, FileArchive, Flame, Hourglass, KeyRound, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
-import { downloadUrl, fileDownloadUrl, getInfo, thumbnailUrl, unlock } from '../services/api'
+import { downloadUrl, fetchBytes, fileDownloadUrl, getInfo, thumbnailUrl, unlock } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
 import { formatBytes, formatDate, formatTimeLeft } from '../utils/format'
 import { shareTitle } from '../utils/share'
 import { useNow } from '../hooks/useNow'
+import { useSealedShare } from '../hooks/useSealedShare'
+import { useSealedPreview } from '../hooks/useSealedPreview'
+import { keyFromHash, openSealedFile, openSealedZip, revealFiles, saveFile, thumbnailLabel } from '../utils/e2ee'
 import FilePreview from './FilePreview'
 import DownloadsLeft from './DownloadsLeft'
 import PasswordInput from './PasswordInput'
@@ -29,6 +32,7 @@ type Unlocked = { ticket: string; expiresAt: number; share: FileInfoData }
 export default function FileDownload() {
   const token = useParams<{ token: string }>().token?.trim() ?? ''
   const validToken = TOKEN_REGEX.test(token)
+  const keyText = keyFromHash(useLocation().hash)
 
   const [info, setInfo] = useState<InfoState>({ status: 'loading' })
   const [unlocked, setUnlocked] = useState<Unlocked | null>(null)
@@ -37,9 +41,16 @@ export default function FileDownload() {
   const [unlockError, setUnlockError] = useState<UiError | null>(null)
   // This visitor clicked a download here: if the link then reports "burned", it was *their* download.
   const [downloadedHere, setDownloadedHere] = useState(false)
+  const [saving, setSaving] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const now = useNow(1000)
   // The unlock ticket, if any: sent with /info so a password-protected share shows fresh file details.
   const ticketRef = useRef<string | undefined>(undefined)
+  const sealed = useSealedShare(
+    info.status === 'success' && Boolean(info.data.encrypted),
+    info.status === 'success' ? (info.data.encryptedManifest ?? unlocked?.share.encryptedManifest ?? null) : null,
+    keyText,
+  )
 
   const fetchInfo = useCallback(() => {
     if (!validToken) return () => {}
@@ -163,6 +174,14 @@ export default function FileDownload() {
   const details = ticketValid && info.data.files.length === 0 ? unlocked.share : info.data
   const timeLeft = formatTimeLeft(new Date(details.expiresAt).getTime() - now)
 
+  if (sealed.status === 'error') {
+    return (
+      <StatusCard icon={KeyRound} tone="red" title={SEALED_ERROR[sealed.reason].title}>
+        <p>{SEALED_ERROR[sealed.reason].text}</p>
+      </StatusCard>
+    )
+  }
+
   // Locked: ask for the password first.
   if (details.passwordProtected && !ticketValid) {
     const count = info.data.fileCount
@@ -213,12 +232,49 @@ export default function FileDownload() {
     )
   }
 
+  if (sealed.status === 'pending') {
+    return (
+      <Card className="mx-auto flex max-w-xl items-center justify-center gap-3 text-sm text-fg-muted">
+        <LoaderCircle className="h-5 w-5 animate-spin text-brand-600 dark:text-brand-400" aria-hidden="true" />
+        Decrypting file details…
+      </Card>
+    )
+  }
+
   const ticket = ticketValid ? unlocked.ticket : undefined
-  const files = details.files
+  const ready = sealed.status === 'ready' ? sealed : null
+  const files = ready ? revealFiles(details.files, ready.manifest) : details.files
+  const senderName = ready ? ready.manifest.senderName : details.senderName
+  const totalSize = ready ? files.reduce((sum, f) => sum + f.size, 0) : details.totalSize
   const multiple = files.length > 1
   const title = shareTitle(files)
   const anyLeft = files.some((f) => f.remainingDownloads > 0)
   const burn = details.burnAfterReading
+
+  async function saveSealed(target: FileInfoItem | null) {
+    if (!ready || saving) return
+    setSaving(target?.id ?? 'all')
+    setSaveError(null)
+    try {
+      const res = await fetchBytes(target ? fileDownloadUrl(token, target.id, ticket) : downloadUrl(token, ticket))
+      if ('error' in res) {
+        setSaveError(errorMessage(res.error))
+        fetchInfo()
+        return
+      }
+      const index = target ? files.findIndex((f) => f.id === target.id) : 0
+      const file =
+        target || !multiple
+          ? await openSealedFile(ready.key, res.data, index, ready.manifest.files[index])
+          : await openSealedZip(ready.key, res.data, ready.manifest, `templink-${token.slice(0, 8)}.zip`)
+      saveFile(file)
+      refreshSoon()
+    } catch {
+      setSaveError('The download could not be decrypted. Check that you have the complete link.')
+    } finally {
+      setSaving(null)
+    }
+  }
 
   return (
     <Card accent className="mx-auto max-w-xl space-y-6">
@@ -232,7 +288,7 @@ export default function FileDownload() {
         )}
         <div className="min-w-0">
           <p className="text-sm font-medium text-brand-600 dark:text-brand-400">
-            {details.senderName ?? 'Someone'} shared {multiple ? `${files.length} files` : 'a file'} with you
+            {senderName ?? 'Someone'} shared {multiple ? `${files.length} files` : 'a file'} with you
           </p>
           <h1 className="truncate text-2xl font-semibold tracking-tight text-fg" title={title}>
             {title}
@@ -242,8 +298,18 @@ export default function FileDownload() {
 
       {burn && <BurnNotice multiple={multiple} />}
 
+      {ready && (
+        <p className="flex items-start gap-2.5 rounded-xl bg-brand-50 px-4 py-3 text-sm text-brand-900 ring-1 ring-inset ring-brand-200 dark:bg-brand-500/10 dark:text-brand-200 dark:ring-brand-500/30">
+          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+          <span>
+            <strong className="font-semibold">End-to-end encrypted.</strong> Your browser unlocks {multiple ? 'these files' : 'this file'}{' '}
+            with the key in the link. TempLink only stores scrambled data it cannot read.
+          </span>
+        </p>
+      )}
+
       {!multiple && files[0].hasPreview && (
-        <BigPreview src={thumbnailUrl(token, files[0].id, ticket)} name={files[0].originalName} />
+        <BigPreview src={thumbnailUrl(token, files[0].id, ticket)} name={files[0].originalName} sealedKey={ready?.key ?? null} index={0} />
       )}
 
       {/* One file with a note from the sender: show it prominently, as a quote. */}
@@ -255,7 +321,7 @@ export default function FileDownload() {
 
       {/* Phones: size + expiry side by side, "Files" on its own full-width row (it's the longest text). */}
       <dl className={`grid gap-3 ${multiple ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'}`}>
-        <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(details.totalSize)} />
+        <Stat label={multiple ? 'Total size' : 'Size'} value={formatBytes(totalSize)} />
         <Stat label="Expires in" value={timeLeft} hint={formatDate(details.expiresAt)} />
         {multiple && (
           <Stat
@@ -280,14 +346,27 @@ export default function FileDownload() {
                 <DownloadsLeft left={files[0].remainingDownloads} max={details.maxDownloads} size="md" />
               </div>
             )}
-            <a
-              className={buttonClasses('primary', 'lg', 'grow basis-52 whitespace-nowrap')}
-              href={downloadUrl(token, ticket)}
-              onClick={refreshSoon}
-            >
-              <Download className="h-5 w-5" aria-hidden="true" />
-              {multiple ? 'Download all (.zip)' : 'Download file'}
-            </a>
+            {ready ? (
+              <Button
+                size="lg"
+                className="grow basis-52 whitespace-nowrap"
+                loading={saving === 'all'}
+                disabled={saving !== null}
+                onClick={() => void saveSealed(null)}
+              >
+                {saving !== 'all' && <Download className="h-5 w-5" aria-hidden="true" />}
+                {saving === 'all' ? 'Decrypting…' : multiple ? 'Download all (.zip)' : 'Download file'}
+              </Button>
+            ) : (
+              <a
+                className={buttonClasses('primary', 'lg', 'grow basis-52 whitespace-nowrap')}
+                href={downloadUrl(token, ticket)}
+                onClick={refreshSoon}
+              >
+                <Download className="h-5 w-5" aria-hidden="true" />
+                {multiple ? 'Download all (.zip)' : 'Download file'}
+              </a>
+            )}
           </div>
         ) : (
           <p className="rounded-lg bg-surface-muted px-3 py-3 text-center text-sm text-fg-muted ring-1 ring-inset ring-line">
@@ -296,6 +375,11 @@ export default function FileDownload() {
         )}
         {multiple && anyLeft && files.some((f) => f.remainingDownloads === 0) && (
           <p className="text-center text-xs text-fg-muted">The zip contains only the files that still have downloads left.</p>
+        )}
+        {saveError && (
+          <p className="text-center text-sm text-red-700 dark:text-red-400" role="alert">
+            {saveError}
+          </p>
         )}
         {ticketValid && (
           <p className="text-center text-xs text-fg-muted">
@@ -306,14 +390,18 @@ export default function FileDownload() {
 
       {multiple && (
         <ul className="divide-y divide-line rounded-xl ring-1 ring-inset ring-line" aria-label="Files">
-          {files.map((f) => (
+          {files.map((f, index) => (
             <FileRow
               key={f.id}
               file={f}
+              index={index}
               max={details.maxDownloads}
               href={fileDownloadUrl(token, f.id, ticket)}
               previewUrl={f.hasPreview ? thumbnailUrl(token, f.id, ticket) : null}
               onDownload={refreshSoon}
+              sealedKey={ready?.key ?? null}
+              onSave={ready ? () => void saveSealed(f) : undefined}
+              saving={saving === f.id}
               // Burn after reading: one download of everything – no per-file buttons.
               downloadable={!burn}
             />
@@ -333,18 +421,24 @@ export default function FileDownload() {
 
 type FileRowProps = {
   file: FileInfoItem
+  index: number
   max: number
   href: string
   previewUrl: string | null
   onDownload: () => void
   downloadable: boolean
+  sealedKey: CryptoKey | null
+  onSave?: () => void
+  saving: boolean
 }
 
-function FileRow({ file, max, href, previewUrl, onDownload, downloadable }: FileRowProps) {
+function FileRow({ file, index, max, href, previewUrl, onDownload, downloadable, sealedKey, onSave, saving }: FileRowProps) {
   const left = file.remainingDownloads
+  const sealedPreview = useSealedPreview(sealedKey ? previewUrl : null, sealedKey, thumbnailLabel(index))
+  const shownPreview = sealedKey ? sealedPreview : previewUrl
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-      <FilePreview name={file.originalName} mimeType={file.mimeType} previewUrl={previewUrl} />
+      <FilePreview name={file.originalName} mimeType={file.mimeType} previewUrl={shownPreview} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fg" title={file.originalName}>
           {file.originalName}
@@ -356,7 +450,13 @@ function FileRow({ file, max, href, previewUrl, onDownload, downloadable }: File
       {downloadable && (
         <div className="ml-auto flex items-center gap-2">
           <DownloadsLeft left={left} max={max} />
-          {left > 0 && (
+          {left > 0 && onSave && (
+            <Button variant="secondary" size="sm" loading={saving} onClick={onSave} aria-label={`Download ${file.originalName}`}>
+              {!saving && <Download className="h-4 w-4" aria-hidden="true" />}
+              {saving ? 'Decrypting…' : 'Download'}
+            </Button>
+          )}
+          {left > 0 && !onSave && (
             // aria-label: screen readers hear "Download notes.txt", not just "Download" ×N.
             <a className={buttonClasses('secondary', 'sm')} href={href} onClick={onDownload} aria-label={`Download ${file.originalName}`}>
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -370,19 +470,36 @@ function FileRow({ file, max, href, previewUrl, onDownload, downloadable }: File
 }
 
 /** Large preview of a single file (a small picture made by the uploader's browser – not the file itself). */
-function BigPreview({ src, name }: { src: string; name: string }) {
+function BigPreview({ src, name, sealedKey, index }: { src: string; name: string; sealedKey: CryptoKey | null; index: number }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return null // e.g. the preview stopped being available: the page works without it
+  const sealedSrc = useSealedPreview(sealedKey ? src : null, sealedKey, thumbnailLabel(index))
+  const shown = sealedKey ? sealedSrc : src
+  if (failed || !shown) return null // e.g. the preview stopped being available: the page works without it
   return (
     <figure className="overflow-hidden rounded-xl bg-surface-muted ring-1 ring-inset ring-line">
       <img
-        src={src}
+        src={shown}
         alt={`Preview of ${name}`}
         onError={() => setFailed(true)}
         className="mx-auto max-h-80 w-auto object-contain"
       />
     </figure>
   )
+}
+
+const SEALED_ERROR = {
+  'missing-key': {
+    title: 'This link is missing its key',
+    text: 'These files are end-to-end encrypted. Open the complete link you were sent, including the part after the # sign.',
+  },
+  'wrong-key': {
+    title: 'This link’s key does not match',
+    text: 'The part of the link after the # sign is wrong or incomplete, so the files cannot be unlocked. Ask the sender for the link again.',
+  },
+  unsupported: {
+    title: 'Encrypted files need a secure connection',
+    text: 'Your browser only unlocks encrypted files on HTTPS (or localhost). Open the link over a secure connection.',
+  },
 }
 
 function BurnNotice({ multiple }: { multiple: boolean }) {

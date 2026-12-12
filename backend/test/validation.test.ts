@@ -92,3 +92,22 @@ test('tokens: generated tokens match the validator', () => {
   assert.equal(TOKEN_REGEX.test('short'), false);
   assert.equal(TOKEN_REGEX.test('../../etc/passwd/aaa'), false);
 });
+
+test('encrypted: needs a valid encryptedManifest and keeps names and notes out of plain fields', () => {
+  const manifest = 'A'.repeat(40);
+  const ok = parseUploadOptions({ encrypted: 'true', encryptedManifest: manifest }, NOW);
+  assert.deepEqual(ok.ok && [ok.value.encrypted, ok.value.encryptedManifest], [true, manifest]);
+  assert.equal(parseUploadOptions({ encrypted: 'true' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ encrypted: 'true', encryptedManifest: 'short' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ encrypted: 'true', encryptedManifest: 'A'.repeat(39) + '=' }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ encrypted: 'true', encryptedManifest: 'A'.repeat(65537) }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ encrypted: 'true', encryptedManifest: manifest, senderName: 'Sri' }, NOW).ok, false);
+  assert.equal(
+    parseUploadOptions({ encrypted: 'true', encryptedManifest: manifest, fileDescriptions: '["note"]' }, NOW).ok,
+    false,
+  );
+  assert.equal(parseUploadOptions({ encryptedManifest: manifest }, NOW).ok, false);
+  assert.equal(parseUploadOptions({ encrypted: 'maybe' }, NOW).ok, false);
+  const off = parseUploadOptions({ encrypted: 'false' }, NOW);
+  assert.deepEqual(off.ok && off.value, {});
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Flame, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert, UserRound } from 'lucide-react'
+import { Check, CircleCheck, Clock, Copy, Download, ExternalLink, Flame, KeyRound, Link2, Lock, QrCode as QrIcon, Trash2, TriangleAlert, UserRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ShareStatusItem, UploadData } from '@templink/shared/types'
 import { downloadUrl } from '../services/api'
@@ -47,11 +47,14 @@ export default function LinkManager({
     if (scrollIntoViewOnMount) scrollIntoViewGently(cardRef.current)
   }, [scrollIntoViewOnMount])
 
-  const shareUrl = useMemo(() => (upload ? `${window.location.origin}/${upload.token}` : ''), [upload])
+  const shareUrl = useMemo(
+    () => (upload ? `${window.location.origin}/${upload.token}${upload.encryptionKey ? `#${upload.encryptionKey}` : ''}` : ''),
+    [upload],
+  )
 
   // Password-protected files have no direct link: downloads need a short-lived unlock ticket.
   const directDownload = useMemo(() => {
-    if (!upload || upload.passwordProtected) return null
+    if (!upload || upload.passwordProtected || upload.encrypted) return null
     const abs = upload.links?.absolute?.download
     return abs ?? new URL(downloadUrl(upload.token), window.location.origin).toString()
   }, [upload])
@@ -106,6 +109,11 @@ export default function LinkManager({
               </Badge>
             )}
             {upload.passwordProtected && <Badge icon={Lock}>Password</Badge>}
+            {upload.encrypted && (
+              <Badge icon={KeyRound} title="The key is the part of the link after #. TempLink never sees it.">
+                End-to-end encrypted
+              </Badge>
+            )}
             {upload.senderName && <Badge icon={UserRound}>From {upload.senderName}</Badge>}
             {downloads !== null && (
               <Badge icon={Check} tone={downloads > 0 ? 'success' : 'neutral'}>
@@ -193,7 +201,10 @@ export default function LinkManager({
       </div>
 
       <div className="flex flex-col gap-4 border-t border-line pt-5 sm:flex-row sm:items-start sm:justify-between">
-        <Link to={`/${upload.token}`} className={buttonClasses('ghost', 'sm', '-ml-3 self-start')}>
+        <Link
+          to={{ pathname: `/${upload.token}`, hash: upload.encryptionKey ?? '' }}
+          className={buttonClasses('ghost', 'sm', '-ml-3 self-start')}
+        >
           <ExternalLink className="h-4 w-4" aria-hidden="true" />
           Open download page
         </Link>
