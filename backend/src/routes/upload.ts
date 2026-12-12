@@ -21,6 +21,7 @@ const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
 /** A preview picture is small by design (the browser makes ~480 px JPEGs of ~20–60 KB). */
 export const MAX_THUMBNAIL_BYTES = 256 * 1024;
 const THUMBNAIL_EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+export const ENCRYPTION_OVERHEAD_BYTES = 28;
 
 type CheckedThumbnail = { path: string; ext: string };
 
@@ -32,6 +33,7 @@ type CheckedThumbnail = { path: string; ext: string };
 async function checkThumbnails(
   thumbs: Express.Multer.File[],
   fileCount: number,
+  encrypted = false,
 ): Promise<{ ok: true; thumbnails: Map<number, CheckedThumbnail> } | { ok: false; message: string }> {
   const out = new Map<number, CheckedThumbnail>();
   for (const t of thumbs) {
@@ -40,7 +42,12 @@ async function checkThumbnails(
     if (!Number.isInteger(index) || index >= fileCount || out.has(index)) {
       return { ok: false, message: 'Invalid preview image (it must name the file it belongs to)' };
     }
-    if (t.size > MAX_THUMBNAIL_BYTES) return { ok: false, message: 'Preview image too large' };
+    const maxBytes = encrypted ? MAX_THUMBNAIL_BYTES + ENCRYPTION_OVERHEAD_BYTES : MAX_THUMBNAIL_BYTES;
+    if (t.size > maxBytes) return { ok: false, message: 'Preview image too large' };
+    if (encrypted) {
+      out.set(index, { path: t.path, ext: '.bin' });
+      continue;
+    }
     const mime = (await fileTypeFromFile(t.path).catch(() => undefined))?.mime;
     const ext = mime && THUMBNAIL_TYPES.has(mime) ? THUMBNAIL_EXT[mime] : undefined;
     if (!ext) return { ok: false, message: 'Invalid preview image' };
@@ -87,7 +94,7 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
     for (const t of uploadedThumbnails(req)) fs.promises.unlink(t.path).catch(() => {});
     thumbnails = new Map();
   } else {
-    const checked = await checkThumbnails(uploadedThumbnails(req), files.length);
+    const checked = await checkThumbnails(uploadedThumbnails(req), files.length, validated.encrypted);
     if (!checked.ok) {
       discardUploadedFiles(req);
       return sendError(res, 400, 'INVALID_FILE', checked.message);
@@ -102,7 +109,8 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
 
     const newFiles: fileService.NewShareFile[] = [];
     for (const [index, f] of files.entries()) {
-      const saved = await storageService.saveFromDisk(f.path, { token, originalName: f.originalname, index });
+      const originalName = validated.encrypted ? `file-${index + 1}.bin` : f.originalname;
+      const saved = await storageService.saveFromDisk(f.path, { token, originalName, index });
       savedKeys.push(saved.storageKey);
       const thumb = thumbnails.get(index);
       let thumbnailKey: string | null = null;
@@ -117,8 +125,8 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
         thumbnailKey = savedThumb.storageKey;
       }
       newFiles.push({
-        originalName: f.originalname,
-        mimeType: mimeTypes[index],
+        originalName,
+        mimeType: validated.encrypted ? 'application/octet-stream' : mimeTypes[index],
         size: saved.size ?? f.size,
         storageKey: saved.storageKey,
         description: validated.descriptions?.[index] ?? null,
@@ -135,6 +143,7 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
       deleteKeyHash: hashDeleteKey(deleteKey),
       senderName: validated.senderName,
       burnAfterReading: validated.burnAfterReading,
+      encryptedManifest: validated.encryptedManifest ?? null,
     });
 
     const relative = { info: `/api/file/${token}/info`, download: `/api/file/${token}/download` };
@@ -160,6 +169,7 @@ router.post('/upload', uploadFields, validateUploadOptions, resolveFileType, asy
         passwordProtected: share.passwordHash !== null,
         senderName: share.senderName,
         burnAfterReading: share.burnAfterReading,
+        encrypted: share.encryptedManifest !== null,
         deleteKey,
       },
     });

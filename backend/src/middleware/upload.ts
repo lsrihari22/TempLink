@@ -48,7 +48,8 @@ export const THUMBNAIL_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']
 const fileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   if (file.fieldname === 'thumbnails') {
     // Not a shared file, so the ALLOWED_MIME/EXTS lists don't apply – only small preview pictures do.
-    if (!THUMBNAIL_TYPES.has(String(file.mimetype || '').toLowerCase())) {
+    const mime = String(file.mimetype || '').toLowerCase();
+    if (!THUMBNAIL_TYPES.has(mime) && mime !== 'application/octet-stream') {
       const err = Object.assign(new Error('Invalid preview image'), { name: 'MulterError', code: 'INVALID_FILE_TYPE' });
       return cb(err);
     }

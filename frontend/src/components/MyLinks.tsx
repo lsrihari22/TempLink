@@ -97,7 +97,7 @@ function LinkRow({ entry, status, now, onRemove, onDeleted }: RowProps) {
   const phase = phaseOf(entry, status, now)
   const live = phase === 'active' || phase === 'checking'
   const title = shareTitle(entry.files)
-  const url = `${window.location.origin}/${entry.token}`
+  const url = `${window.location.origin}/${entry.token}${entry.encryptionKey ? `#${entry.encryptionKey}` : ''}`
 
   const downloads = status ? Object.values(status.downloads).reduce((sum, n) => sum + n, 0) : null
   const max = status?.maxDownloads ?? entry.maxDownloads
@@ -157,7 +157,11 @@ function LinkRow({ entry, status, now, onRemove, onDeleted }: RowProps) {
               <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label={`Copy link to ${title}`} className="px-2">
                 <Copy className="h-4 w-4" aria-hidden="true" />
               </Button>
-              <Link to={`/${entry.token}`} aria-label={`Open ${title}`} className={buttonClasses('ghost', 'sm', 'px-2')}>
+              <Link
+                to={{ pathname: `/${entry.token}`, hash: entry.encryptionKey ?? '' }}
+                aria-label={`Open ${title}`}
+                className={buttonClasses('ghost', 'sm', 'px-2')}
+              >
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
               </Link>
               {entry.deleteKey && (

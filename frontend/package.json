@@ -16,6 +16,7 @@
   "dependencies": {
     "@templink/shared": "workspace:*",
     "axios": "^1.11.0",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.85.0",
     "pdfjs-dist": "6.4.299",
     "qrcode": "^1.5.4",

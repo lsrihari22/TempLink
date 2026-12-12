@@ -12,9 +12,21 @@ export type ValidatedUpload = {
   descriptions?: (string | null)[];
   /** One download destroys the whole link (forces maxDownloads = 1). */
   burnAfterReading?: boolean;
+  encrypted?: boolean;
+  encryptedManifest?: string;
 };
 
 export const MAX_DESCRIPTION_LENGTH = 300;
+export const MAX_ENCRYPTED_MANIFEST_LENGTH = 65536;
+const ENCRYPTED_MANIFEST_REGEX = new RegExp(`^[A-Za-z0-9_-]{38,${MAX_ENCRYPTED_MANIFEST_LENGTH}}$`);
+
+function parseFlag(raw: unknown): boolean | null | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const value = String(raw).trim().toLowerCase();
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  return null;
+}
 
 /**
  * Multi-line text typed by a person: line breaks are kept (normalised to \n, at most one empty line in
@@ -156,6 +168,23 @@ export function parseUploadOptions(body: Record<string, unknown>, now = Date.now
       out.burnAfterReading = true;
       out.maxDownloads = 1;
     }
+  }
+
+  const encrypted = parseFlag(body.encrypted);
+  if (encrypted === null) return { ok: false, message: 'encrypted must be true or false' };
+  const manifestRaw = body.encryptedManifest;
+  const hasManifest = typeof manifestRaw === 'string' && manifestRaw !== '';
+  if (encrypted) {
+    if (!hasManifest || !ENCRYPTED_MANIFEST_REGEX.test(manifestRaw)) {
+      return { ok: false, message: 'encryptedManifest is missing or invalid' };
+    }
+    if (out.senderName || body.fileDescriptions) {
+      return { ok: false, message: 'Encrypted uploads keep the sender name and descriptions inside encryptedManifest' };
+    }
+    out.encrypted = true;
+    out.encryptedManifest = manifestRaw;
+  } else if (hasManifest) {
+    return { ok: false, message: 'encryptedManifest is only allowed with encrypted=true' };
   }
 
   return { ok: true, value: out };

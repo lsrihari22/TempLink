@@ -147,7 +147,7 @@ async function sendZip(res: Response, share: ShareRecord) {
   res.setHeader('Cache-Control', 'no-store');
 
   // Streams each file into the zip and the zip straight to the client: memory stays small.
-  const archive = new ZipArchive({ zlib: { level: 6 } });
+  const archive = new ZipArchive({ zlib: { level: share.encryptedManifest ? 0 : 6 } });
   let failed = false;
   archive.on('error', (err) => {
     console.error('Zip error:', err);

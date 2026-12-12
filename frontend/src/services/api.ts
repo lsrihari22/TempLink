@@ -1,5 +1,7 @@
 import axios, { type AxiosProgressEvent } from 'axios'
 import type {
+  ApiError,
+  ApiSuccess,
   DeleteResponse,
   FileInfoResponse,
   FileUploadResponse,
@@ -34,6 +36,14 @@ export function fileDownloadUrl(token: string, fileId: string, ticket?: string):
 /** A file's small preview picture (doesn't count as a download). */
 export function thumbnailUrl(token: string, fileId: string, ticket?: string): string {
   return withTicket(`${API_BASE}/file/${token}/thumbnails/${encodeURIComponent(fileId)}`, ticket)
+}
+
+export async function fetchBytes(url: string): Promise<ApiSuccess<ArrayBuffer> | ApiError> {
+  const res = await fetch(url)
+  if (res.ok) return { data: await res.arrayBuffer() }
+  const body: unknown = await res.json().catch(() => null)
+  if (body && typeof body === 'object' && 'error' in body) return body as ApiError
+  return { error: { code: 'INTERNAL', message: `Unexpected response (${res.status})` } }
 }
 
 export async function getConfig(): Promise<PublicConfigResponse> {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { CircleCheck, CloudUpload, Flame, Pencil, Plus, RotateCcw, X } from 'lucide-react'
+import { CircleCheck, CloudUpload, Flame, KeyRound, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 
 import type { PublicConfig, UploadData } from '@templink/shared/types'
 import { uploadFormData } from '../services/api'
@@ -14,6 +14,7 @@ import { renamePasted } from '../utils/share'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, fileNameProblem, splitName } from '../utils/fileName'
 import { SENDER_NAME_MAX, loadSenderName, saveSenderName } from '../utils/senderName'
 import { thumbnailFor } from '../utils/thumbnail'
+import { ENCRYPTION_OVERHEAD, encryptionSupported, revealUpload, sealUpload, type SealedUpload } from '../utils/e2ee'
 import UploadProgress from './UploadProgress'
 import FilePreview from './FilePreview'
 import PasswordInput from './PasswordInput'
@@ -62,6 +63,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [maxDownloads, setMaxDownloads] = useState<string | null>(null)
   // "Burn after reading": exactly one download, then the whole link is destroyed.
   const [burn, setBurn] = useState(false)
+  const [encrypt, setEncrypt] = useState(false)
+  const [canEncrypt] = useState(encryptionSupported)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
   const [password, setPassword] = useState('')
@@ -71,6 +74,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [progress, setProgress] = useState<number | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const lastFormData = useRef<FormData | null>(null)
+  const lastSealed = useRef<SealedUpload | null>(null)
   const cancelledWhilePreparing = useRef(false)
 
   const loading = state.status === 'loading'
@@ -189,12 +193,13 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       setState(badRequest('Select at least one file to upload.'))
       return null
     }
-    const tooBig = files.find((f) => f.size > config.maxFileSizeBytes)
+    const overhead = encrypt ? ENCRYPTION_OVERHEAD : 0
+    const tooBig = files.find((f) => f.size + overhead > config.maxFileSizeBytes)
     if (tooBig) {
       setState(invalidFile(`“${tooBig.name}” is too large (max ${formatBytes(config.maxFileSizeBytes)} per file).`))
       return null
     }
-    if (totalSize > config.maxTotalSizeBytes) {
+    if (totalSize + overhead * files.length > config.maxTotalSizeBytes) {
       setState(invalidFile(`The files are too large together (max ${formatBytes(config.maxTotalSizeBytes)} in total).`))
       return null
     }
@@ -260,8 +265,9 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     return fd
   }
 
-  async function runUpload(fd: FormData) {
+  async function runUpload(fd: FormData, sealed: SealedUpload | null = null) {
     lastFormData.current = fd
+    lastSealed.current = sealed
     setState({ status: 'loading' })
     setProgress(0)
     const controller = new AbortController()
@@ -278,10 +284,15 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         return
       }
       setState({ status: 'success' })
-      onSuccess?.(response.data, fd.getAll('files') as File[])
+      onSuccess?.(
+        sealed ? revealUpload(response.data, sealed) : response.data,
+        sealed ? sealed.originals : (fd.getAll('files') as File[]),
+      )
       lastFormData.current = null
+      lastSealed.current = null
       setMaxDownloads(null)
       setBurn(false)
+      setEncrypt(false)
       setExpiry(null)
       setCustomExpiresAt('')
       setPassword('')
@@ -307,15 +318,26 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
     if (!fd) return
     // Small preview pictures of images and PDFs for the download page (none for burn-after-reading links).
     // Usually ready already: they started when the files were picked.
-    if (!burn) {
+    let previews: (Blob | null)[] = []
+    if (!burn || encrypt) {
       setState({ status: 'loading' })
       cancelledWhilePreparing.current = false
-      const previews = await Promise.all(files.map(thumbnailFor))
+      if (!burn) previews = await Promise.all(files.map(thumbnailFor))
       if (cancelledWhilePreparing.current) return // "Cancel" was pressed before the upload even started
-      previews.forEach((blob, index) => {
-        if (blob) fd.append('thumbnails', blob, `${index}.jpg`) // the name says which file it belongs to
-      })
     }
+    if (encrypt) {
+      try {
+        const sealed = await sealUpload(fd, previews)
+        if (cancelledWhilePreparing.current) return
+        void runUpload(sealed.formData, sealed)
+      } catch {
+        setState({ status: 'error', error: { code: 'INTERNAL', message: 'Could not encrypt the files' } })
+      }
+      return
+    }
+    previews.forEach((blob, index) => {
+      if (blob) fd.append('thumbnails', blob, `${index}.jpg`) // the name says which file it belongs to
+    })
     void runUpload(fd)
   }
 
@@ -328,7 +350,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
 
   function retryUpload() {
     if (loading || !lastFormData.current) return
-    void runUpload(lastFormData.current)
+    void runUpload(lastFormData.current, lastSealed.current)
   }
 
   function chooseCustomExpiry() {
@@ -464,6 +486,34 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             <p id="burn-hint" className={hintClasses}>
               The first download deletes the link and {files.length > 1 ? 'all the files (downloaded together as a zip)' : 'the file'}{' '}
               straight away, and no preview is shown. For something meant for one person, once.
+            </p>
+          </div>
+        </div>
+
+        <div
+          className={
+            'flex items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
+            (encrypt ? 'bg-brand-50 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-500/40' : 'bg-surface-muted ring-line')
+          }
+        >
+          <input
+            id="encrypt"
+            type="checkbox"
+            checked={encrypt}
+            disabled={!canEncrypt}
+            onChange={(e) => setEncrypt(e.target.checked)}
+            aria-describedby="encrypt-hint"
+            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-brand-600 disabled:cursor-not-allowed"
+          />
+          <div className="space-y-0.5">
+            <label htmlFor="encrypt" className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-fg">
+              <KeyRound className="h-4 w-4 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+              End-to-end encryption
+            </label>
+            <p id="encrypt-hint" className={hintClasses}>
+              {canEncrypt
+                ? 'Files, names, notes and previews are locked in this browser before upload. The key travels only inside the link, so TempLink can never open them.'
+                : 'Needs a secure connection (HTTPS or localhost), so it is not available on this address.'}
             </p>
           </div>
         </div>

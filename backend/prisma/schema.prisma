@@ -30,6 +30,7 @@ model Share {
   /// "Burn after reading": the FIRST download (of everything) destroys the whole link right away.
   /// Always stored with maxDownloads = 1.
   burnAfterReading Boolean   @default(false)
+  encryptedManifest String?
   files          ShareFile[]
 
   @@index([expiresAt])

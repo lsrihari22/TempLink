@@ -20,7 +20,7 @@ router.get('/file/:token/info', validateTokenParam, async (req: Request, res: Re
   // A valid unlock ticket (from POST /unlock) shows the details again, e.g. fresh counts after a download.
   if (info.passwordProtected && !verifyTicket(req.query.ticket, String(req.params.token))) {
     return res.status(200).json({
-      data: { ...info, files: [], totalSize: null },
+      data: { ...info, files: [], totalSize: null, encryptedManifest: null },
     });
   }
   return res.status(200).json({ data: info });

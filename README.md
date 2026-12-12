@@ -22,6 +22,7 @@ Add a password if you like. No accounts, nothing left behind.
 | **Burn after reading**: the first download destroys the link | A clear reason when a link is gone (expired, used up, deleted, burned) |
 | Copy, QR code, Email/WhatsApp; **delete early** at any time | Works on phones; dark, light or system theme |
 | **My links**: live status, and a pop-up when someone downloads | |
+| Optional **end-to-end encryption**: files, names, notes and previews are locked in the browser | The key travels in the link after `#`, so only people with the link can open the files |
 
 <p align="center">
   <img src="docs/screenshots/2-share.png" alt="Share panel with the link, Copy button, QR code and live status badges" width="49%">
@@ -53,6 +54,11 @@ The interesting problems, and how they're solved:
   PDF's first page, loaded only when needed). The server never parses images or PDFs, re-checks every preview's magic
   bytes and size, and serves it with the same rules as the file. Showing the real file would let anyone bypass the
   download limit. [`utils/thumbnail.ts`](frontend/src/utils/thumbnail.ts)
+- **End-to-end encryption (optional).** With the box ticked, the sender's browser encrypts every file, preview and the
+  list of names/notes with AES-GCM (Web Crypto) before uploading. The key is put in the link after `#`, which browsers
+  never send to a server, so the server only stores `file-N.bin` blobs it cannot read. The download page decrypts in the
+  browser; "download all" unzips the server's zip, decrypts each file and rebuilds the zip with the real names (`fflate`).
+  [`utils/e2ee.ts`](frontend/src/utils/e2ee.ts)
 - **Don't trust the upload.** File types are detected from the bytes (a renamed `.exe` can't pose as a PDF), names are
   sanitised (no path tricks, unique inside zips), and every rejection deletes what was already written to disk.
   A server-wide storage cap stops anyone filling the disk.
@@ -66,9 +72,9 @@ The interesting problems, and how they're solved:
 
 | | |
 |---|---|
-| **Backend** | 84 tests – unit + integration (supertest against a real PostgreSQL) |
-| **Frontend** | 122 tests – Vitest + Testing Library (components, hooks, utils) |
-| **Browser** | 26 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
+| **Backend** | 92 tests – unit + integration (supertest against a real PostgreSQL) |
+| **Frontend** | 139 tests – Vitest + Testing Library (components, hooks, utils) |
+| **Browser** | 29 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
 | **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build – on every pull request and push to `master` |
 
 ## Tech stack
@@ -127,6 +133,11 @@ Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the f
   with the same rules as the file. Burn links get none.
 - **Sender name and descriptions**: `senderName` (≤ 60 chars) and `fileDescriptions` (JSON array, ≤ 300 chars each),
   cleaned server-side; descriptions are hidden on locked links until unlocked.
+- **End-to-end encryption** (`encrypted=true` + `encryptedManifest`): files and previews arrive already encrypted
+  (each is a 12-byte IV followed by AES-GCM ciphertext); the sender name and descriptions travel only inside
+  `encryptedManifest`, so sending them as plain fields too is a 400. The server stores the files as `file-N.bin`
+  (`application/octet-stream`) and returns the manifest from `/info` (only after unlocking on password links).
+  Encryption needs a secure context (HTTPS or `localhost`); the checkbox is disabled elsewhere.
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
@@ -193,4 +204,6 @@ First time only: `pnpm --filter e2e exec playwright install chromium`.
   (e.g. `FOR UPDATE SKIP LOCKED`) for cleanup.
 - No virus scanning. The stored MIME type is detected from the file's bytes for binary formats (`file-type`);
   text formats (txt, csv, html…) have no signature, so the browser's claim is kept for them.
+- Encrypted uploads can't have their file type checked by the server (it only sees ciphertext), and they are
+  decrypted in the browser's memory, which is fine up to the size limits.
 - E2E tests run in Chromium only (add Firefox/WebKit projects in `e2e/playwright.config.ts` if needed).

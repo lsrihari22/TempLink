@@ -120,6 +120,9 @@ importers:
       axios:
         specifier: ^1.11.0
         version: 1.11.0
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       lucide-react:
         specifier: ^1.85.0
         version: 1.85.0(@types/react@19.1.12)(react@19.1.1)
