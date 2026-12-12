@@ -890,7 +890,7 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
   });
 
   it('encrypted downloads return the sealed bytes; "download all" zips them under the neutral names', async () => {
-    const token = (await upload({ encrypted: 'true', encryptedManifest: MANIFEST }, sealedFiles())).body.data.token;
+    const token = (await upload({ encrypted: 'true', encryptedManifest: MANIFEST, maxDownloads: '2' }, sealedFiles())).body.data.token;
     const files = await shareFiles(token);
     const one = await downloadOne(token, files[1].id).buffer(true).parse(binary);
     assert.equal(one.status, 200);
