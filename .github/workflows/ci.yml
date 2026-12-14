@@ -49,3 +49,18 @@ jobs:
           name: playwright-report
           path: e2e/playwright-report
           retention-days: 7
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "DOWNLOAD_SIGNING_SECRET=$(openssl rand -hex 32)" > .env
+      - run: docker compose up -d --build --wait
+      - run: curl -fsS http://localhost:8080/readyz
+      - run: curl -fsS http://localhost:8080/api/config
+      - run: |
+          echo "hello from ci" > hello.txt
+          token=$(curl -fsS -F files=@hello.txt http://localhost:8080/api/upload | jq -r .data.token)
+          test "$(curl -fsS http://localhost:8080/api/file/$token/download)" = "hello from ci"
+      - if: failure()
+        run: docker compose logs
