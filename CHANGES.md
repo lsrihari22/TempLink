@@ -120,5 +120,12 @@
 - Upload fields `encrypted=true` and `encryptedManifest`; plain `senderName`/`fileDescriptions` are refused with an encrypted upload. Files are stored as `file-N.bin` (`application/octet-stream`); previews may be 28 bytes larger to fit the IV and tag. `/info` returns `encrypted` and the manifest (hidden until unlocked on password links). New column `shares.encryptedManifest` (migration `add_encrypted_manifest`).
 - Download page reads the key from the link, decrypts names, notes, previews and files in the browser; "Download all" unzips the server's zip, decrypts each file and re-zips it with the real names (`fflate`). A missing or wrong key shows a clear message. The share panel and My links show the real names (kept only in the sender's browser) and an "End-to-end encrypted" badge; encrypted links have no direct download link. Password protection still works on top, checked by the server.
 
+## Docker (follow-up)
+- `docker compose up -d --build` runs the whole app: PostgreSQL, the backend and an nginx container that serves the built frontend and forwards `/api` (one origin, so no CORS setup). Only Docker is needed.
+- One `Dockerfile` with two targets: `backend` (Node 22, runs `prisma migrate deploy` then the API, as the non-root `node` user, health check on `/readyz`) and `web` (nginx with the built frontend; long caching for hashed assets, `.mjs` served as JavaScript so the PDF preview worker loads, accepts uploads up to 120 MB and streams them straight through, so the app's own 100 MB check gives the error message).
+- Database and uploads are kept in Docker volumes; the database has no published port. Settings in a root `.env` (`.env.example`): `DOWNLOAD_SIGNING_SECRET` (required), `APP_PORT`, `PUBLIC_BASE_URL`, `POSTGRES_PASSWORD`, `MAX_STORAGE_MB`.
+- `docker-compose.yml` no longer starts only a development database on :5432; the README shows a `docker run` line for that.
+- CI: a `docker` job builds and starts the stack, checks `/readyz` and `/api/config`, and uploads and downloads a file through nginx.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`.

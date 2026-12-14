@@ -75,13 +75,13 @@ The interesting problems, and how they're solved:
 | **Backend** | 92 tests – unit + integration (supertest against a real PostgreSQL) |
 | **Frontend** | 139 tests – Vitest + Testing Library (components, hooks, utils) |
 | **Browser** | 29 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
-| **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build – on every pull request and push to `master` |
+| **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build, and a Docker job that starts the whole stack and uploads/downloads a file – on every pull request and push to `master` |
 
 ## Tech stack
 
 pnpm monorepo · **Frontend** React 19, Vite, Tailwind CSS, lucide icons, pdf.js · **Backend** Node 22, Express 5,
 Prisma 6, PostgreSQL, multer, archiver, helmet, express-rate-limit · **Tests** node:test, supertest, Vitest,
-Testing Library, Playwright, axe-core
+Testing Library, Playwright, axe-core · **Run** Docker Compose, nginx
 
 | Package    | What                                                                        |
 | ---------- | --------------------------------------------------------------------------- |
@@ -90,9 +90,25 @@ Testing Library, Playwright, axe-core
 | `shared/`  | API types shared by frontend and backend                                    |
 | `e2e/`     | Playwright browser tests (own backend + frontend on ports 3100/5174)        |
 
+## Run it with Docker
+
+The quickest way: only [Docker](https://www.docker.com/) is needed (no Node, pnpm or PostgreSQL).
+
+```bash
+cp .env.example .env      # then set DOWNLOAD_SIGNING_SECRET (64 hex chars; the file shows how to make one)
+docker compose up -d --build
+```
+
+Open http://localhost:8080. Three containers start: **postgres** (database, not reachable from outside),
+**backend** (applies migrations, then starts the API as a non-root user) and **web** (nginx serving the built
+frontend and forwarding `/api` to the backend, so everything is one origin). Uploads and the database live in
+Docker volumes, so they survive restarts. `docker compose down` stops it; `docker compose down -v` also deletes
+all data. Port, public address and storage cap are set in `.env`.
+
 ## Run it locally
 
-Requires Node 22+, pnpm 10+ and PostgreSQL (installed locally, or `docker compose up -d` for one on :5432).
+Requires Node 22+, pnpm 10+ and PostgreSQL. For a throwaway database in Docker:
+`docker run -d --name templink-pg -e POSTGRES_USER=templink -e POSTGRES_PASSWORD=templink -e POSTGRES_DB=templink -p 5432:5432 postgres:16-alpine`.
 
 ```bash
 pnpm install
@@ -170,6 +186,10 @@ Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unl
 Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`.
 
 ## Running in production (tried locally)
+
+The Docker setup above is the production setup: `NODE_ENV=production`, migrations on start, health checks on
+every container. On a server, put HTTPS in front of port 8080 (end-to-end encryption needs HTTPS) and set
+`PUBLIC_BASE_URL` to the real address. Without Docker:
 
 ```bash
 pnpm build                                     # backend/dist (plain JS) + frontend/dist (static files)

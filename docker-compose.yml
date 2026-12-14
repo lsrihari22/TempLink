@@ -1,21 +1,47 @@
-# Local Postgres for development: `docker compose up -d`
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: templink
-      POSTGRES_PASSWORD: templink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-templink}
       POSTGRES_DB: templink
-    ports:
-      - "5432:5432"
     volumes:
       - templink-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U templink -d templink"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U templink -d templink"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  backend:
+    build:
+      context: .
+      target: backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://templink:${POSTGRES_PASSWORD:-templink}@postgres:5432/templink?schema=public
+      DOWNLOAD_SIGNING_SECRET: ${DOWNLOAD_SIGNING_SECRET:?Set DOWNLOAD_SIGNING_SECRET in .env (copy .env.example)}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      TRUST_PROXY: 1
+      MAX_STORAGE_MB: ${MAX_STORAGE_MB:-5120}
+    volumes:
+      - templink-uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
 volumes:
   templink-pgdata:
+  templink-uploads:

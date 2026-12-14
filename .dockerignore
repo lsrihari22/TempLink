@@ -1,0 +1,14 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!backend
+!frontend
+!shared
+!e2e/package.json
+!docker
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.tsbuildinfo
