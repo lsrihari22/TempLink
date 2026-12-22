@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { Download, FileArchive, Flame, Hourglass, KeyRound, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { Ban, Download, FileArchive, Flame, Hourglass, KeyRound, LoaderCircle, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 import type { FileInfoData, FileInfoItem } from '@templink/shared/types'
@@ -16,6 +16,7 @@ import { keyFromHash, openSealedFile, openSealedZip, revealFiles, saveFile, thum
 import FilePreview from './FilePreview'
 import DownloadsLeft from './DownloadsLeft'
 import PasswordInput from './PasswordInput'
+import ReportLink from './ReportLink'
 import Button from './ui/Button'
 import Card from './ui/Card'
 import { buttonClasses } from './ui/styles'
@@ -147,6 +148,13 @@ export default function FileDownload() {
         </StatusCard>
       )
     }
+    if (code === 'REMOVED') {
+      return (
+        <StatusCard icon={Ban} tone="slate" title="This link was removed">
+          <p>{errorMessage(info.error)}</p>
+        </StatusCard>
+      )
+    }
     const retryable = code === 'NETWORK' || code === 'INTERNAL' || code === 'RATE_LIMITED'
     const icon = code === 'EXPIRED' ? Hourglass : code === 'DELETED' || code === 'LIMIT_REACHED' ? Trash2 : TriangleAlert
     return (
@@ -228,6 +236,7 @@ export default function FileDownload() {
             </p>
           )}
         </form>
+        <ReportLink token={token} />
       </Card>
     )
   }
@@ -415,6 +424,7 @@ export default function FileDownload() {
           Upload files
         </Link>
       </p>
+      <ReportLink token={token} />
     </Card>
   )
 }

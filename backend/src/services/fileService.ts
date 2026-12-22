@@ -36,11 +36,12 @@ export type ShareRecord = {
   senderName: string | null;
   burnAfterReading: boolean;
   encryptedManifest: string | null;
+  removedAt: Date | null;
   files: ShareFileRecord[];
 };
 
 /** 'burned' = a burn-after-reading share whose one download has happened. */
-export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned';
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned' | 'removed';
 
 export type ShareFileDTO = {
   id: string;
@@ -80,8 +81,12 @@ export function fileAvailable(share: Pick<ShareRecord, 'maxDownloads'>, file: Pi
  * are retired (isDeleted) for three different reasons: used up, expired, or deleted by the uploader.
  */
 export function statusOf(
-  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'> & { burnAfterReading?: boolean },
+  s: Pick<ShareRecord, 'isDeleted' | 'deletedAt' | 'expiresAt' | 'maxDownloads' | 'files'> & {
+    burnAfterReading?: boolean;
+    removedAt?: Date | null;
+  },
 ): FileStatus {
+  if (s.removedAt) return 'removed';
   // Burn after reading: ANY download (normally the one "everything" download) ends the whole link.
   if (s.burnAfterReading && s.files.some((f) => f.downloadCount > 0)) return 'burned';
   const usedUp = s.files.length > 0 && !s.files.some((f) => fileAvailable(s, f));
@@ -123,6 +128,7 @@ function mapShare(row: ShareModel & { files: ShareFileModel[] }): ShareRecord {
     senderName: row.senderName,
     burnAfterReading: row.burnAfterReading,
     encryptedManifest: row.encryptedManifest,
+    removedAt: row.removedAt,
     files: row.files.map(mapFile).sort((a, b) => a.position - b.position),
   };
 }

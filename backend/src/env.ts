@@ -55,6 +55,16 @@ function resolveSigningSecret(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+function resolveAdminToken(): string | null {
+  const raw = process.env.ADMIN_TOKEN?.trim();
+  if (!raw) return null;
+  if (raw.length < 32) {
+    console.warn('ADMIN_TOKEN is shorter than 32 characters: the admin page stays turned off');
+    return null;
+  }
+  return raw;
+}
+
 const storageDirRaw = process.env.STORAGE_LOCAL_DIR?.trim();
 
 export const env = {
@@ -100,6 +110,9 @@ export const env = {
   RATE_LIMIT_DOWNLOAD: toInt(process.env.RATE_LIMIT_DOWNLOAD, 60),
   // Password attempts per client *per file*
   RATE_LIMIT_UNLOCK: toInt(process.env.RATE_LIMIT_UNLOCK, 10),
+  RATE_LIMIT_REPORT: toInt(process.env.RATE_LIMIT_REPORT, 5),
+
+  ADMIN_TOKEN: resolveAdminToken(),
 
   // Log every SQL query (noisy). Default: on in development, off in production.
   DB_LOG_QUERIES: toBool(process.env.DB_LOG_QUERIES, !IS_PROD),

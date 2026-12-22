@@ -11,7 +11,9 @@ import unlockRoutes from './routes/unlock.js';
 import deleteRoutes from './routes/delete.js';
 import statusRoutes from './routes/status.js';
 import thumbnailRoutes from './routes/thumbnail.js';
-import { apiLimiter, downloadLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
+import reportRoutes from './routes/report.js';
+import adminRoutes from './routes/admin.js';
+import { apiLimiter, downloadLimiter, reportLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
 import { prisma } from './database/client.js';
 import { env } from './env.js';
 
@@ -28,7 +30,7 @@ const corsOptions: CorsOptions = {
     return callback(null, !env.IS_PROD); // no allow-list: open in dev, closed in prod
   },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['content-type'],
+  allowedHeaders: ['content-type', 'authorization'],
   optionsSuccessStatus: 204,
 };
 app.use(cors(corsOptions));
@@ -58,6 +60,7 @@ app.use('/api/upload', uploadLimiter);
 app.use('/api/file/:token/download', downloadLimiter);
 app.use('/api/file/:token/files', downloadLimiter); // per-file downloads
 app.use('/api/file/:token/unlock', unlockLimiter);
+app.use('/api/file/:token/report', reportLimiter);
 
 app.use('/api', configRoutes);
 app.use('/api', uploadRoutes);
@@ -67,6 +70,8 @@ app.use('/api', downloadRoutes);
 app.use('/api', deleteRoutes);
 app.use('/api', statusRoutes);
 app.use('/api', thumbnailRoutes);
+app.use('/api', reportRoutes);
+app.use('/api', adminRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });

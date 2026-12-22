@@ -298,6 +298,7 @@ const ENDED_TEXT: Record<Exclude<ShareStatusItem['status'], 'active'>, string> =
   exhausted: 'All downloads have been used – this link no longer works.',
   burned: 'Burned: it was downloaded once and the files are gone from TempLink.',
   deleted: 'This link was deleted.',
+  removed: 'This link was removed by TempLink because it was reported for breaking the rules.',
   missing: 'This link no longer exists.',
 }
 

@@ -25,6 +25,7 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
       TRUST_PROXY: 1
       MAX_STORAGE_MB: ${MAX_STORAGE_MB:-5120}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
       - templink-uploads:/data/uploads
     depends_on:

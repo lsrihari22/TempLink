@@ -32,6 +32,12 @@ export const downloadLimiter = rateLimit({
   handler: makeHandler('RATE_LIMITED', 'Too many download requests, please try again later.'),
 });
 
+export const reportLimiter = rateLimit({
+  ...common,
+  limit: env.RATE_LIMIT_REPORT,
+  handler: makeHandler('RATE_LIMITED', 'Too many reports, please try again later.'),
+});
+
 // Password guessing is limited per client *and* per token, so one attacker cannot hammer a
 // single file and cannot lock out everyone else's access to it either.
 export const unlockLimiter = rateLimit({
