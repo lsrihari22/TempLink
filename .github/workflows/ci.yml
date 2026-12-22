@@ -62,5 +62,9 @@ jobs:
           echo "hello from ci" > hello.txt
           token=$(curl -fsS -F files=@hello.txt http://localhost:8080/api/upload | jq -r .data.token)
           test "$(curl -fsS http://localhost:8080/api/file/$token/download)" = "hello from ci"
+      - run: DOMAIN=localhost docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
+      - run: curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 https://localhost/readyz
+      - run: test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = "308"
+      - run: curl -fsSk https://localhost/api/config | jq -e .data
       - if: failure()
-        run: docker compose logs
+        run: DOMAIN=localhost docker compose -f docker-compose.yml -f docker-compose.prod.yml logs

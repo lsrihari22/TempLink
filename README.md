@@ -75,13 +75,13 @@ The interesting problems, and how they're solved:
 | **Backend** | 92 tests – unit + integration (supertest against a real PostgreSQL) |
 | **Frontend** | 139 tests – Vitest + Testing Library (components, hooks, utils) |
 | **Browser** | 29 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
-| **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build, and a Docker job that starts the whole stack and uploads/downloads a file – on every pull request and push to `master` |
+| **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build, and a Docker job that starts the whole stack, uploads/downloads a file, and checks the HTTPS setup – on every pull request and push to `master` |
 
 ## Tech stack
 
 pnpm monorepo · **Frontend** React 19, Vite, Tailwind CSS, lucide icons, pdf.js · **Backend** Node 22, Express 5,
 Prisma 6, PostgreSQL, multer, archiver, helmet, express-rate-limit · **Tests** node:test, supertest, Vitest,
-Testing Library, Playwright, axe-core · **Run** Docker Compose, nginx
+Testing Library, Playwright, axe-core · **Run** Docker Compose, nginx, Caddy (HTTPS)
 
 | Package    | What                                                                        |
 | ---------- | --------------------------------------------------------------------------- |
@@ -103,7 +103,8 @@ Open http://localhost:8080. Three containers start: **postgres** (database, not 
 **backend** (applies migrations, then starts the API as a non-root user) and **web** (nginx serving the built
 frontend and forwarding `/api` to the backend, so everything is one origin). Uploads and the database live in
 Docker volumes, so they survive restarts. `docker compose down` stops it; `docker compose down -v` also deletes
-all data. Port, public address and storage cap are set in `.env`.
+all data. Port, public address and storage cap are set in `.env`. Port 8080 is only reachable from this computer
+(set `APP_BIND=0.0.0.0` to open it to your network).
 
 ## Run it locally
 
@@ -188,8 +189,20 @@ Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, 
 ## Running in production (tried locally)
 
 The Docker setup above is the production setup: `NODE_ENV=production`, migrations on start, health checks on
-every container. On a server, put HTTPS in front of port 8080 (end-to-end encryption needs HTTPS) and set
-`PUBLIC_BASE_URL` to the real address. Without Docker:
+every container. `docker-compose.prod.yml` adds **Caddy** in front for HTTPS, which end-to-end encryption needs:
+
+1. A Linux server with Docker, ports 80 and 443 open, and a domain whose DNS `A` record points to the server.
+2. `git clone` the repo, `cp .env.example .env`, set `DOWNLOAD_SIGNING_SECRET`, `DOMAIN` (e.g. `templink.example.com`)
+   and a strong `POSTGRES_PASSWORD`; lower `MAX_STORAGE_MB` to fit the disk.
+3. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+
+Caddy gets and renews a free Let's Encrypt certificate by itself, redirects HTTP to HTTPS, compresses text and
+sends HSTS. `PUBLIC_BASE_URL` becomes `https://<DOMAIN>` and the backend trusts exactly the two proxies in front of
+it (Caddy, nginx) for client IPs, so a forged `X-Forwarded-For` can't dodge the rate limits. Port 8080 stays
+bound to the server itself. Try it on your own computer with `DOMAIN=localhost` (Caddy then uses a local
+certificate your browser will warn about).
+
+Without Docker:
 
 ```bash
 pnpm build                                     # backend/dist (plain JS) + frontend/dist (static files)

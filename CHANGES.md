@@ -127,5 +127,11 @@
 - `docker-compose.yml` no longer starts only a development database on :5432; the README shows a `docker run` line for that.
 - CI: a `docker` job builds and starts the stack, checks `/readyz` and `/api/config`, and uploads and downloads a file through nginx.
 
+## HTTPS for production (follow-up)
+- `docker-compose.prod.yml` adds a Caddy container on ports 80/443 in front of nginx: automatic Let's Encrypt certificates for `DOMAIN`, HTTP → HTTPS redirect, HTTP/3, gzip/zstd for text, HSTS (not on `localhost`). Run with `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+- In that mode `PUBLIC_BASE_URL` is `https://<DOMAIN>` and `TRUST_PROXY=2` (Caddy + nginx), so the backend sees the real client IP and a forged `X-Forwarded-For` is ignored.
+- Port 8080 of the `web` container is now bound to `127.0.0.1` by default (`APP_BIND` to change), so a server never exposes plain HTTP next to HTTPS; nginx passes on the original `X-Forwarded-Proto`.
+- CI's `docker` job also starts the production mode with `DOMAIN=localhost` and checks HTTPS and the redirect.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`.
