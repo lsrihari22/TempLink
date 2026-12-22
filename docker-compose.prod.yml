@@ -1,0 +1,26 @@
+services:
+  backend:
+    environment:
+      PUBLIC_BASE_URL: https://${DOMAIN:?Set DOMAIN in .env (copy .env.example)}
+      TRUST_PROXY: 2
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env (copy .env.example)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:
