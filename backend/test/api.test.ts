@@ -37,6 +37,10 @@ if (TEST_DB) {
   process.env.DATABASE_URL = TEST_DB; // must happen before the app (and Prisma) is imported
 }
 
+const ADMIN_TOKEN = 'test-admin-token-test-admin-token-0001';
+process.env.ADMIN_TOKEN = ADMIN_TOKEN;
+process.env.RATE_LIMIT_REPORT = '10000';
+
 let app: Express;
 let prisma: PrismaClient;
 let runCleanup: () => Promise<unknown>;
@@ -973,5 +977,123 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(row.isDeleted, true);
     assert.ok(row.deletedAt);
     for (const r of rows) assert.equal(await blobExists(r.storagePath), false);
+  });
+
+  // ---------------------------------------------------------------- reports + admin
+
+  const report = (token: string, body: Record<string, unknown>) => request(app).post(`/api/file/${token}/report`).send(body);
+  const admin = (method: 'get' | 'post', url: string, key: string | null = ADMIN_TOKEN) => {
+    const req = request(app)[method](`/api/admin${url}`);
+    return key === null ? req : req.set('Authorization', `Bearer ${key}`);
+  };
+
+  it('a report is stored and shows up for the admin with the file names, reason and cleaned details', async () => {
+    const token = await uploadToken({}, THREE_FILES);
+    const res = await report(token, { reason: 'malware', details: '  looks   like\r\na phishing kit  ' });
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body.data, { token, reported: true });
+    await report(token, { reason: 'other' });
+
+    const list = await admin('get', '/reports');
+    assert.equal(list.status, 200);
+    assert.equal(list.body.data.shares.length, 1);
+    const shared = list.body.data.shares[0];
+    assert.equal(shared.token, token);
+    assert.equal(shared.status, 'active');
+    assert.deepEqual(shared.files.map((f: { name: string }) => f.name), ['notes.txt', 'pixel.png', 'data.csv']);
+    assert.deepEqual(shared.reports.map((r: { reason: string }) => r.reason).sort(), ['malware', 'other']);
+    const malware = shared.reports.find((r: { reason: string }) => r.reason === 'malware');
+    assert.equal(malware.details, 'looks like\na phishing kit');
+    assert.equal(shared.reports.find((r: { reason: string }) => r.reason === 'other').details, null);
+  });
+
+  it('reports are validated: known reason, details up to 500 characters, live links only', async () => {
+    const token = await uploadToken();
+    assert.equal((await report(token, { reason: 'spam' })).status, 400);
+    assert.equal((await report(token, {})).status, 400);
+    assert.equal((await report(token, { reason: 'other', details: 42 })).status, 400);
+    assert.equal((await report(token, { reason: 'other', details: 'x'.repeat(501) })).status, 400);
+    assert.equal((await report(token, { reason: 'other', details: 'x'.repeat(500) })).status, 201);
+    assert.equal((await report('0'.repeat(20), { reason: 'other' })).status, 404);
+    assert.equal((await report('not-a-token', { reason: 'other' })).status, 400);
+
+    const gone = await uploadToken({ expiresInHours: '1' });
+    await prisma.share.update({ where: { token: gone }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const late = await report(gone, { reason: 'other' });
+    assert.equal(late.status, 410);
+    assert.equal(late.body.error.code, 'EXPIRED');
+  });
+
+  it('admin endpoints need the admin key', async () => {
+    const missing = await admin('get', '/reports', null);
+    assert.equal(missing.status, 401);
+    assert.equal(missing.body.error.code, 'UNAUTHORIZED');
+    assert.equal((await admin('get', '/reports', 'wrong-key')).status, 401);
+    assert.equal((await admin('post', `/shares/${'0'.repeat(20)}/remove`, `${ADMIN_TOKEN}x`)).status, 401);
+    assert.equal((await admin('get', '/reports')).status, 200);
+  });
+
+  it('removing a link deletes its files, resolves its reports and answers 410 REMOVED everywhere', async () => {
+    const token = await uploadToken({ maxDownloads: '3' }, THREE_FILES);
+    const files = await shareFiles(token);
+    await report(token, { reason: 'illegal' });
+
+    const res = await admin('post', `/shares/${token}/remove`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.removed, true);
+    assert.equal(res.body.data.resolvedReports, 1);
+
+    for (const f of files) assert.equal(await blobExists(f.storagePath), false);
+    for (const r of [await info(token), await download(token), await downloadOne(token, files[0].id)]) {
+      assert.equal(r.status, 410);
+      assert.equal(r.body.error.code, 'REMOVED');
+    }
+    assert.equal((await report(token, { reason: 'other' })).status, 410);
+    const status = await request(app).post('/api/status').send({ tokens: [token] });
+    assert.equal(status.body.data.shares[0].status, 'removed');
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+    const stored = await prisma.report.findFirst({ where: { share: { token } } });
+    assert.equal(stored?.resolution, 'removed');
+    assert.ok(stored?.resolvedAt);
+
+    await runCleanup();
+    assert.equal((await info(token)).body.error.code, 'REMOVED');
+  });
+
+  it('an admin can remove any link by its token, even without reports; unknown tokens are 404', async () => {
+    const token = await uploadToken();
+    const res = await admin('post', `/shares/${token}/remove`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.resolvedReports, 0);
+    assert.equal((await info(token)).body.error.code, 'REMOVED');
+    assert.equal((await admin('post', `/shares/${'0'.repeat(20)}/remove`)).status, 404);
+    assert.equal((await admin('post', `/shares/${'0'.repeat(20)}/dismiss`)).status, 404);
+  });
+
+  it('dismissing reports keeps the link working and clears it from the admin list', async () => {
+    const token = await uploadToken();
+    await report(token, { reason: 'copyright' });
+    await report(token, { reason: 'copyright' });
+    const res = await admin('post', `/shares/${token}/dismiss`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.resolvedReports, 2);
+    assert.equal((await info(token)).status, 200);
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+
+    await report(token, { reason: 'privacy' });
+    const again = (await admin('get', '/reports')).body.data.shares;
+    assert.equal(again.length, 1);
+    assert.deepEqual(again[0].reports.map((r: { reason: string }) => r.reason), ['privacy']);
+  });
+
+  it('the admin list never shows the names of an encrypted link', async () => {
+    const token = (await upload({ encrypted: 'true', encryptedManifest: 'M'.repeat(64) }, [
+      { name: 'a.txt', content: Buffer.concat([Buffer.alloc(28, 1), Buffer.from('x')]) },
+    ])).body.data.token;
+    await report(token, { reason: 'malware' });
+    const [shared] = (await admin('get', '/reports')).body.data.shares;
+    assert.equal(shared.encrypted, true);
+    assert.equal(shared.fileCount, 1);
+    assert.deepEqual(shared.files, []);
   });
 });

@@ -14,6 +14,8 @@ export type ErrorCode =
   | 'INVALID_PASSWORD'
   | 'FORBIDDEN'
   | 'BURNED'
+  | 'REMOVED'
+  | 'UNAUTHORIZED'
   /** 507: the server-wide storage cap (MAX_STORAGE_MB) is reached; try again later. */
   | 'STORAGE_FULL';
 
@@ -78,7 +80,7 @@ export type UploadData = {
 
 // GET /api/file/:token/info  (files is empty and totalSize null while a password-protected share is locked)
 /** 'burned' = a burn-after-reading link whose one download has happened. */
-export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned';
+export type FileStatus = 'active' | 'expired' | 'deleted' | 'exhausted' | 'burned' | 'removed';
 export type FileInfoItem = SharedFile & { downloadCount: number; remainingDownloads: number };
 export type FileInfoData = {
   token: string;
@@ -120,9 +122,31 @@ export type ShareStatusItem = {
 };
 export type StatusData = { shares: ShareStatusItem[] };
 
+export type ReportReason = 'illegal' | 'malware' | 'copyright' | 'privacy' | 'other';
+export type ReportData = { token: string; reported: true };
+
+export type ReportedShare = {
+  token: string;
+  status: FileStatus;
+  createdAt: string | Date;
+  expiresAt: string | Date;
+  fileCount: number;
+  totalSize: number;
+  passwordProtected: boolean;
+  encrypted: boolean;
+  burnAfterReading: boolean;
+  files: { name: string; mimeType: string; size: number }[];
+  reports: { id: string; reason: ReportReason; details: string | null; createdAt: string | Date }[];
+};
+export type AdminReportsData = { shares: ReportedShare[] };
+export type AdminActionData = { token: string; resolvedReports: number; removed?: true; dismissed?: true };
+
 export type PublicConfigResponse = ApiSuccess<PublicConfig> | ApiError;
 export type FileUploadResponse = ApiSuccess<UploadData> | ApiError;
 export type FileInfoResponse = ApiSuccess<FileInfoData> | ApiError;
 export type UnlockResponse = ApiSuccess<UnlockData> | ApiError;
 export type DeleteResponse = ApiSuccess<DeleteData> | ApiError;
 export type StatusResponse = ApiSuccess<StatusData> | ApiError;
+export type ReportResponse = ApiSuccess<ReportData> | ApiError;
+export type AdminReportsResponse = ApiSuccess<AdminReportsData> | ApiError;
+export type AdminActionResponse = ApiSuccess<AdminActionData> | ApiError;

@@ -1,11 +1,15 @@
 import axios, { type AxiosProgressEvent } from 'axios'
 import type {
+  AdminActionResponse,
+  AdminReportsResponse,
   ApiError,
   ApiSuccess,
   DeleteResponse,
   FileInfoResponse,
   FileUploadResponse,
   PublicConfigResponse,
+  ReportReason,
+  ReportResponse,
   StatusResponse,
   UnlockResponse,
 } from '@templink/shared/types'
@@ -71,6 +75,28 @@ export async function deleteFile(token: string, deleteKey: string): Promise<Dele
 /** Live status of several shares in one request (polled by "My links"). */
 export async function getStatuses(tokens: string[]): Promise<StatusResponse> {
   const res = await client.post<StatusResponse>('/status', { tokens })
+  return res.data
+}
+
+export async function reportShare(token: string, reason: ReportReason, details: string): Promise<ReportResponse> {
+  const res = await client.post<ReportResponse>(`/file/${token}/report`, { reason, details })
+  return res.data
+}
+
+const adminHeaders = (adminKey: string) => ({ Authorization: `Bearer ${adminKey}` })
+
+export async function getReports(adminKey: string): Promise<AdminReportsResponse> {
+  const res = await client.get<AdminReportsResponse>('/admin/reports', { headers: adminHeaders(adminKey) })
+  return res.data
+}
+
+export async function removeReportedShare(adminKey: string, token: string): Promise<AdminActionResponse> {
+  const res = await client.post<AdminActionResponse>(`/admin/shares/${token}/remove`, {}, { headers: adminHeaders(adminKey) })
+  return res.data
+}
+
+export async function dismissReportedShare(adminKey: string, token: string): Promise<AdminActionResponse> {
+  const res = await client.post<AdminActionResponse>(`/admin/shares/${token}/dismiss`, {}, { headers: adminHeaders(adminKey) })
   return res.data
 }
 

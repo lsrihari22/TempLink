@@ -16,6 +16,8 @@ const messages: Record<UiErrorCode, string> = {
   INVALID_PASSWORD: 'Incorrect password. Please try again.',
   FORBIDDEN: 'You are not allowed to delete this file.',
   BURNED: 'This link was set to “burn after reading”. Someone already downloaded it, so the files are gone.',
+  REMOVED: 'This link was removed because it was reported for breaking the rules.',
+  UNAUTHORIZED: 'Wrong admin key.',
   STORAGE_FULL: 'The server is full right now. Please try again later, when older links have expired.',
   NETWORK: 'Network error. Check your connection and retry.',
 }

@@ -6,6 +6,8 @@ import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
 import MyLinks from './components/MyLinks'
 import HowItWorks from './components/HowItWorks'
+import Admin from './components/Admin'
+import Terms from './components/Terms'
 import Logo from './components/Logo'
 import ThemeToggle from './components/ThemeToggle'
 import Card from './components/ui/Card'
@@ -151,6 +153,8 @@ const App = () => {
               </div>
             }
           />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/:token" element={<FileDownload />} />
           <Route
             path="*"
@@ -166,7 +170,12 @@ const App = () => {
         </Routes>
       </main>
 
-      <footer className="pb-8 text-center text-xs text-fg-muted">TempLink · files are deleted when their link expires</footer>
+      <footer className="pb-8 text-center text-xs text-fg-muted">
+        TempLink · files are deleted when their link expires ·{' '}
+        <Link to="/terms" className="underline-offset-2 hover:text-fg-soft hover:underline">
+          Terms &amp; privacy
+        </Link>
+      </footer>
     </div>
   )
 }

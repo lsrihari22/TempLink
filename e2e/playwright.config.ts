@@ -44,6 +44,7 @@ export default defineConfig({
         MAX_FILES: '10',
         MAX_TOTAL_SIZE_MB: '100',
         PASSWORD_MIN_LENGTH: '6',
+        ADMIN_TOKEN: 'e2e-admin-token-e2e-admin-token-e2e-0001',
       },
     },
     {

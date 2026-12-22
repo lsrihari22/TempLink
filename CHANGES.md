@@ -133,5 +133,11 @@
 - Port 8080 of the `web` container is now bound to `127.0.0.1` by default (`APP_BIND` to change), so a server never exposes plain HTTP next to HTTPS; nginx passes on the original `X-Forwarded-Proto`.
 - CI's `docker` job also starts the production mode with `DOMAIN=localhost` and checks HTTPS and the redirect.
 
+## Reports, admin takedown, terms (follow-up)
+- "Report this link" on every download page (also while password-locked): reason (illegal, malware/phishing/scam, copyright, private information, other) and optional details (≤ 500 characters). `POST /api/file/:token/report`, its own rate limit (`RATE_LIMIT_REPORT`, default 5 per 15 min). Stored in a new `reports` table.
+- `/admin` page, turned on by `ADMIN_TOKEN` (≥ 32 characters; unset = the admin API answers 404). Lists links with open reports (file names hidden for encrypted links), with **Remove link** (deletes the files, link answers 410 `REMOVED`, reports closed) and **Dismiss reports**. The key is checked in constant time and kept only in the browser tab (sessionStorage).
+- New status `removed`: the download page says "This link was removed"; the share panel and My links show it too. New column `shares.removedAt` (migration `add_reports`).
+- `/terms` page (rules, what is stored and for how long, what stays in the browser, no guarantees), linked from the footer.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`; then `add_reports`.

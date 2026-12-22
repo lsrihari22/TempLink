@@ -21,7 +21,7 @@ Add a password if you like. No accounts, nothing left behind.
 | Optional **password**, sender name, and a note per file | Download one file, or **everything as a zip** |
 | **Burn after reading**: the first download destroys the link | A clear reason when a link is gone (expired, used up, deleted, burned) |
 | Copy, QR code, Email/WhatsApp; **delete early** at any time | Works on phones; dark, light or system theme |
-| **My links**: live status, and a pop-up when someone downloads | |
+| **My links**: live status, and a pop-up when someone downloads | **Report this link** if it breaks the rules |
 | Optional **end-to-end encryption**: files, names, notes and previews are locked in the browser | The key travels in the link after `#`, so only people with the link can open the files |
 
 <p align="center">
@@ -72,9 +72,9 @@ The interesting problems, and how they're solved:
 
 | | |
 |---|---|
-| **Backend** | 92 tests – unit + integration (supertest against a real PostgreSQL) |
-| **Frontend** | 139 tests – Vitest + Testing Library (components, hooks, utils) |
-| **Browser** | 29 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
+| **Backend** | 99 tests – unit + integration (supertest against a real PostgreSQL) |
+| **Frontend** | 152 tests – Vitest + Testing Library (components, hooks, utils) |
+| **Browser** | 33 Playwright tests – full flows + an **axe accessibility scan** (WCAG 2.1 AA) of every page in both themes |
 | **CI** | GitHub Actions: typecheck, lint, all tests (browser tests included), build, and a Docker job that starts the whole stack, uploads/downloads a file, and checks the HTTPS setup – on every pull request and push to `master` |
 
 ## Tech stack
@@ -155,6 +155,11 @@ Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the f
   `encryptedManifest`, so sending them as plain fields too is a 400. The server stores the files as `file-N.bin`
   (`application/octet-stream`) and returns the manifest from `/info` (only after unlocking on password links).
   Encryption needs a secure context (HTTPS or `localhost`); the checkbox is disabled elsewhere.
+- **Reports and takedown**: every download page (also a locked one) has **Report this link** (a reason plus optional
+  details, rate-limited). `/admin` lists links with open reports; it is turned on by `ADMIN_TOKEN` (at least 32
+  characters, compared in constant time) and the key is kept only in that browser tab. **Remove link** deletes the
+  files at once and the link answers 410 `REMOVED` ("removed because it was reported for breaking the rules");
+  **Dismiss** closes the reports. `/terms` explains the rules and what is stored; the footer links to it.
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
@@ -182,9 +187,13 @@ Success: `{ "data": ... }`. Error: `{ "error": { "code", "message" } }`.
 | `GET /api/file/:token/files/:fileId/download[?ticket]` | one file of the share; 410 `LIMIT_REACHED` if that file is used up |
 | `POST /api/status {tokens}`             | live status + per-file download counts of up to 50 shares (no names) |
 | `DELETE /api/file/:token {deleteKey}`   | uploader deletes early; 403 `FORBIDDEN` on a wrong key, 410 if gone  |
+| `POST /api/file/:token/report {reason, details?}` | reason: `illegal`, `malware`, `copyright`, `privacy`, `other`; details ≤ 500 chars; live links only |
+| `GET /api/admin/reports`                | admin (`Authorization: Bearer <ADMIN_TOKEN>`): links with open reports; names hidden for encrypted links |
+| `POST /api/admin/shares/:token/remove`  | admin: delete the files, link answers 410 `REMOVED`, its reports are closed |
+| `POST /api/admin/shares/:token/dismiss` | admin: close the link's reports, link keeps working |
 
-Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token.
-Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`.
+Rate limits (per IP, 15 min, in-memory): `/api` 100, upload 10, download 60, unlock 10 per token, report 5.
+Configurable with `RATE_LIMIT_API`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_DOWNLOAD`, `RATE_LIMIT_UNLOCK`, `RATE_LIMIT_REPORT`.
 
 ## Running in production (tried locally)
 
@@ -193,7 +202,7 @@ every container. `docker-compose.prod.yml` adds **Caddy** in front for HTTPS, wh
 
 1. A Linux server with Docker, ports 80 and 443 open, and a domain whose DNS `A` record points to the server.
 2. `git clone` the repo, `cp .env.example .env`, set `DOWNLOAD_SIGNING_SECRET`, `DOMAIN` (e.g. `templink.example.com`)
-   and a strong `POSTGRES_PASSWORD`; lower `MAX_STORAGE_MB` to fit the disk.
+   a strong `POSTGRES_PASSWORD` and an `ADMIN_TOKEN` (for `/admin`); lower `MAX_STORAGE_MB` to fit the disk.
 3. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
 
 Caddy gets and renews a free Let's Encrypt certificate by itself, redirects HTTP to HTTPS, compresses text and

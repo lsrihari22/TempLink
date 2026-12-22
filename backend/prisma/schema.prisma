@@ -31,7 +31,9 @@ model Share {
   /// Always stored with maxDownloads = 1.
   burnAfterReading Boolean   @default(false)
   encryptedManifest String?
+  removedAt      DateTime?
   files          ShareFile[]
+  reports        Report[]
 
   @@index([expiresAt])
   @@index([isDeleted, deletedAt])
@@ -58,4 +60,19 @@ model ShareFile {
 
   @@index([shareId])
   @@map("share_files")
+}
+
+model Report {
+  id         String    @id @default(uuid())
+  shareId    String
+  share      Share     @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  reason     String
+  details    String?
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+  resolution String?
+
+  @@index([shareId])
+  @@index([resolvedAt])
+  @@map("reports")
 }
