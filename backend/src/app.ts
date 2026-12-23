@@ -13,7 +13,7 @@ import statusRoutes from './routes/status.js';
 import thumbnailRoutes from './routes/thumbnail.js';
 import reportRoutes from './routes/report.js';
 import adminRoutes from './routes/admin.js';
-import { apiLimiter, downloadLimiter, reportLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
+import { apiLimiter, downloadLimiter, reportLimiter, statusLimiter, unlockLimiter, uploadLimiter } from './middleware/rateLimit.js';
 import { prisma } from './database/client.js';
 import { env } from './env.js';
 
@@ -56,6 +56,7 @@ app.get('/readyz', async (req, res) => {
 
 // Rate limiting before route handlers
 app.use('/api', apiLimiter);
+app.use('/api/status', statusLimiter);
 app.use('/api/upload', uploadLimiter);
 app.use('/api/file/:token/download', downloadLimiter);
 app.use('/api/file/:token/files', downloadLimiter); // per-file downloads

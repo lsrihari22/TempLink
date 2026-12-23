@@ -27,6 +27,7 @@ const STATUS_LABEL: Record<ReportedShare['status'], string> = {
   exhausted: 'Used up',
   burned: 'Burned',
   removed: 'Removed',
+  missing: 'The link has already ended',
 }
 
 export default function Admin() {
@@ -202,7 +203,10 @@ function ReportedRow({ share, onAct }: { share: ReportedShare; onAct: (action: '
     setBusy(null)
   }
 
-  const contents = share.encrypted
+  const gone = share.status === 'missing'
+  const contents = gone
+    ? `Link ${share.token}`
+    : share.encrypted
     ? `${share.fileCount} encrypted file${share.fileCount === 1 ? '' : 's'} (names hidden)`
     : share.files.map((f) => f.name).join(', ')
 
@@ -214,7 +218,9 @@ function ReportedRow({ share, onAct }: { share: ReportedShare; onAct: (action: '
             {contents}
           </p>
           <p className="mt-0.5 text-xs text-fg-muted">
-            {STATUS_LABEL[share.status]} · {formatBytes(share.totalSize)} · created {formatDate(share.createdAt)}
+            {STATUS_LABEL[share.status]}
+            {gone ? ' · its files are deleted' : ` · ${formatBytes(share.totalSize)}`}
+            {share.createdAt ? ` · created ${formatDate(share.createdAt)}` : ''}
             {share.passwordProtected ? ' · password' : ''}
             {share.burnAfterReading ? ' · burn after reading' : ''}
           </p>
@@ -256,10 +262,12 @@ function ReportedRow({ share, onAct }: { share: ReportedShare; onAct: (action: '
             <Button variant="secondary" size="sm" loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void run('dismiss')}>
               Dismiss reports
             </Button>
-            <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => setConfirming(true)}>
-              <Ban className="h-4 w-4" aria-hidden="true" />
-              Remove link
-            </Button>
+            {!gone && (
+              <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => setConfirming(true)}>
+                <Ban className="h-4 w-4" aria-hidden="true" />
+                Remove link
+              </Button>
+            )}
           </>
         )}
       </div>

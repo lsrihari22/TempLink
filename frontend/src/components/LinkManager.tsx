@@ -54,7 +54,7 @@ export default function LinkManager({
 
   // Password-protected files have no direct link: downloads need a short-lived unlock ticket.
   const directDownload = useMemo(() => {
-    if (!upload || upload.passwordProtected || upload.encrypted) return null
+    if (!upload || upload.passwordProtected || upload.encrypted || upload.burnAfterReading) return null
     const abs = upload.links?.absolute?.download
     return abs ?? new URL(downloadUrl(upload.token), window.location.origin).toString()
   }, [upload])
@@ -197,6 +197,11 @@ export default function LinkManager({
           <LinkRow label={multiple ? 'Direct download (zip of all files)' : 'Direct download'} value={directDownload}>
             <CopyButton value={directDownload} what="direct download link" />
           </LinkRow>
+        )}
+        {directDownload && (
+          <p className={hintClasses}>
+            The direct link starts downloading as soon as it is opened, and each time counts. In chats and emails, send the share link.
+          </p>
         )}
       </div>
 

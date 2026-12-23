@@ -1,5 +1,6 @@
 import { prisma } from '../database/client.js';
 import { storageService } from '../services/storageService.js';
+import { purgeOldReports } from '../services/reportService.js';
 import { env } from '../env.js';
 
 type CleanupOptions = {
@@ -9,6 +10,7 @@ type CleanupOptions = {
   purgeAfterHours: number;
   downloadGraceMinutes: number;
   tmpMaxAgeHours: number;
+  reportRetentionDays: number;
 };
 
 type CleanupStats = {
@@ -18,6 +20,7 @@ type CleanupStats = {
   blobDeleted: number;
   markedDeleted: number;
   purged: number;
+  reportsPurged: number;
   tmpSwept: number;
   errors: number;
 };
@@ -32,6 +35,7 @@ const defaultOptions: CleanupOptions = {
   purgeAfterHours: env.CLEANUP_PURGE_AFTER_HOURS,
   downloadGraceMinutes: env.CLEANUP_DOWNLOAD_GRACE_MINUTES,
   tmpMaxAgeHours: env.CLEANUP_TMP_MAX_AGE_HOURS,
+  reportRetentionDays: env.REPORT_RETENTION_DAYS,
 };
 
 let timer: NodeJS.Timeout | null = null;
@@ -81,6 +85,7 @@ export async function runOnce(): Promise<CleanupStats> {
     blobDeleted: 0,
     markedDeleted: 0,
     purged: 0,
+    reportsPurged: 0,
     tmpSwept: 0,
     errors: 0,
   };
@@ -154,6 +159,8 @@ export async function runOnce(): Promise<CleanupStats> {
       }
     }
 
+    stats.reportsPurged = await purgeOldReports(new Date(Date.now() - opts.reportRetentionDays * 86_400_000));
+
     // 4) Orphaned half-uploads
     stats.tmpSwept = await storageService.sweepTmp(opts.tmpMaxAgeHours * 3_600_000);
   } catch (err) {
@@ -163,7 +170,7 @@ export async function runOnce(): Promise<CleanupStats> {
     isRunning = false;
     console.log(
       `cleanup: expired=${stats.scannedExpired} exhausted=${stats.scannedExhausted} purge=${stats.scannedPurge} ` +
-        `blobDeleted=${stats.blobDeleted} marked=${stats.markedDeleted} purged=${stats.purged} ` +
+        `blobDeleted=${stats.blobDeleted} marked=${stats.markedDeleted} purged=${stats.purged} reportsPurged=${stats.reportsPurged} ` +
         `tmpSwept=${stats.tmpSwept} errors=${stats.errors} elapsedMs=${Date.now() - started}`,
     );
   }

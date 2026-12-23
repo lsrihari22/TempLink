@@ -129,4 +129,22 @@ describe('Admin', () => {
     expect(screen.getByLabelText('Admin key')).toBeInTheDocument()
     expect(sessionStorage.getItem('templink:admin-key')).toBeNull()
   })
+
+  it('a report whose link has already ended can be dismissed, but there is nothing left to remove or open', async () => {
+    const token = 'c'.repeat(20)
+    const gone = reported(token, { status: 'missing', createdAt: null, expiresAt: null, fileCount: 0, totalSize: 0, files: [] })
+    vi.mocked(api.getReports).mockResolvedValue({ data: { shares: [gone] } })
+    vi.mocked(api.dismissReportedShare).mockResolvedValue({ data: { token, dismissed: true, resolvedReports: 1 } })
+    renderAdmin()
+    const user = await signIn()
+
+    const row = await screen.findByRole('listitem', { name: `Link ${token}` })
+    expect(within(row).getByText(/The link has already ended/)).toBeInTheDocument()
+    expect(within(row).getByText('pretends to be a PDF')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: 'Remove link' })).not.toBeInTheDocument()
+    expect(within(row).queryByRole('link', { name: 'Open link' })).not.toBeInTheDocument()
+    await user.click(within(row).getByRole('button', { name: 'Dismiss reports' }))
+    expect(api.dismissReportedShare).toHaveBeenCalledWith(KEY, token)
+    expect(await screen.findByText('No open reports.')).toBeInTheDocument()
+  })
 })

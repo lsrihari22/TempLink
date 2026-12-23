@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Routes, Route, Link, useLocation } from 'react-router-dom'
+import { Routes, Route, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { CircleCheck, ShieldCheck } from 'lucide-react'
 import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
@@ -16,6 +16,7 @@ import { useShareStatuses, type DownloadEvent } from './hooks/useShareStatuses'
 import { useToast } from './hooks/useToast'
 import { loadHistoryState, saveHistoryState, MAX_HISTORY } from './utils/uploadHistory'
 import { shareTitle } from './utils/share'
+import { pageTitle } from './utils/pageTitle'
 import type { UploadData } from '@templink/shared/types'
 
 const App = () => {
@@ -31,6 +32,7 @@ const App = () => {
   const [freshToken, setFreshToken] = useState<string | null>(null)
   const [deletedName, setDeletedName] = useState<string | null>(null)
   const location = useLocation()
+  const navigationType = useNavigationType()
   const prevPath = useRef(location.pathname)
 
   // Coming back to "/" from a download page starts fresh (the last upload moves to "My links").
@@ -40,7 +42,12 @@ const App = () => {
       setLastFiles([])
       setDeletedName(null)
     }
+    if (location.pathname !== prevPath.current && navigationType !== 'POP') window.scrollTo(0, 0)
     prevPath.current = location.pathname
+  }, [location.pathname, navigationType])
+
+  useEffect(() => {
+    document.title = pageTitle(location.pathname)
   }, [location.pathname])
 
   useEffect(() => saveHistoryState({ history, currentToken }), [history, currentToken])

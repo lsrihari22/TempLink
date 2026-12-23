@@ -262,4 +262,16 @@ describe('FileDownload', () => {
     expect(api.getInfo).toHaveBeenLastCalledWith(TOKEN, 'TICKET.SIG')
     vi.useRealTimers()
   })
+
+  it.each([
+    ['NOT_FOUND', 'Link not found'],
+    ['EXPIRED', 'This link has expired'],
+    ['DELETED', 'This link was deleted'],
+    ['LIMIT_REACHED', 'No downloads left'],
+    ['INTERNAL', 'Unable to load file'],
+  ] as const)('the headline says what happened: %s', async (code, title) => {
+    vi.mocked(api.getInfo).mockResolvedValue({ error: { code, message: 'x' } })
+    renderAt(`/${TOKEN}`)
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+  })
 })

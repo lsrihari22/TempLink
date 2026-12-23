@@ -17,7 +17,14 @@ const common = { windowMs: WINDOW_MS, standardHeaders: true, legacyHeaders: fals
 export const apiLimiter = rateLimit({
   ...common,
   limit: env.RATE_LIMIT_API,
+  skip: (req: Request) => req.path === '/status',
   handler: makeHandler('RATE_LIMITED', 'Too many requests, please try again later.'),
+});
+
+export const statusLimiter = rateLimit({
+  ...common,
+  limit: env.RATE_LIMIT_STATUS,
+  handler: makeHandler('RATE_LIMITED', 'Too many status requests, please try again later.'),
 });
 
 export const uploadLimiter = rateLimit({

@@ -158,7 +158,12 @@ export default function FileDownload() {
     const retryable = code === 'NETWORK' || code === 'INTERNAL' || code === 'RATE_LIMITED'
     const icon = code === 'EXPIRED' ? Hourglass : code === 'DELETED' || code === 'LIMIT_REACHED' ? Trash2 : TriangleAlert
     return (
-      <StatusCard icon={icon} tone={retryable ? 'red' : 'slate'} title="Unable to load file">
+      <StatusCard
+        icon={icon}
+        tone={retryable ? 'red' : 'slate'}
+        eyebrow={ERROR_TITLE[code] ? 'Unable to load file' : undefined}
+        title={ERROR_TITLE[code] ?? 'Unable to load file'}
+      >
         <p>{errorMessage(info.error)}</p>
         {retryable && (
           <Button
@@ -458,7 +463,7 @@ function FileRow({ file, index, max, href, previewUrl, onDownload, downloadable,
       </div>
       {/* Downloads left, right next to the button that uses one up. */}
       {downloadable && (
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <DownloadsLeft left={left} max={max} />
           {left > 0 && onSave && (
             <Button variant="secondary" size="sm" loading={saving} onClick={onSave} aria-label={`Download ${file.originalName}`}>
@@ -495,6 +500,13 @@ function BigPreview({ src, name, sealedKey, index }: { src: string; name: string
       />
     </figure>
   )
+}
+
+const ERROR_TITLE: Partial<Record<UiError['code'], string>> = {
+  NOT_FOUND: 'Link not found',
+  EXPIRED: 'This link has expired',
+  DELETED: 'This link was deleted',
+  LIMIT_REACHED: 'No downloads left',
 }
 
 const SEALED_ERROR = {
@@ -537,11 +549,13 @@ function Stat({ label, value, hint, className = '' }: { label: string; value: st
 function StatusCard({
   icon: Icon,
   tone,
+  eyebrow,
   title,
   children,
 }: {
   icon: LucideIcon
   tone: 'red' | 'slate' | 'orange'
+  eyebrow?: string
   title: string
   children: ReactNode
 }) {
@@ -555,7 +569,8 @@ function StatusCard({
       <span className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full ${iconColors}`}>
         <Icon className="h-6 w-6" aria-hidden="true" />
       </span>
-      <h1 className="mt-4 text-lg font-semibold text-fg">{title}</h1>
+      {eyebrow && <p className="mt-4 text-xs font-medium text-fg-muted">{eyebrow}</p>}
+      <h1 className={`${eyebrow ? 'mt-1' : 'mt-4'} text-lg font-semibold text-fg`}>{title}</h1>
       <div className="mt-1 text-sm text-fg-muted">{children}</div>
       <Link to="/" className={buttonClasses('ghost', 'sm', 'mt-4')}>
         Upload files

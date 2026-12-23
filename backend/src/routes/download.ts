@@ -15,6 +15,7 @@ import {
 } from '../services/fileService.js';
 import { storageService } from '../services/storageService.js';
 import { validateTokenParam } from '../middleware/validation.js';
+import { refuseLinkPreviews } from '../middleware/linkPreview.js';
 import { verifyTicket } from '../utils/ticket.js';
 import { sendError, sendGone } from '../utils/http.js';
 
@@ -86,6 +87,25 @@ async function sendLostRace(res: Response, token: string) {
   return sendGone(res, s === 'active' ? 'exhausted' : s);
 }
 
+const zipName = (share: ShareRecord) => `templink-${share.token.slice(0, 8)}.zip`;
+
+async function sendSingleHead(res: Response, file: ShareFileRecord) {
+  const st = await storageService.stat(file.storageKey);
+  if (!st.exists) return sendError(res, 410, 'DELETED', 'File is no longer available');
+  res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Length', String(st.size ?? file.size));
+  res.setHeader('Content-Disposition', contentDisposition(file.originalName));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).end();
+}
+
+function sendZipHead(res: Response, share: ShareRecord) {
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', contentDisposition(zipName(share)));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).end();
+}
+
 async function sendSingle(res: Response, share: ShareRecord, file: ShareFileRecord) {
   // Check the blob exists *before* spending a download.
   const st = await storageService.stat(file.storageKey);
@@ -143,7 +163,7 @@ async function sendZip(res: Response, share: ShareRecord) {
   if (claimed.length === 0) return sendLostRace(res, share.token);
 
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', contentDisposition(`templink-${share.token.slice(0, 8)}.zip`));
+  res.setHeader('Content-Disposition', contentDisposition(zipName(share)));
   res.setHeader('Cache-Control', 'no-store');
 
   // Streams each file into the zip and the zip straight to the client: memory stays small.
@@ -172,15 +192,16 @@ async function sendZip(res: Response, share: ShareRecord) {
 }
 
 // GET /api/file/:token/download[?ticket]  →  the file (single-file share) or a zip of all available files
-router.get('/file/:token/download', validateTokenParam, async (req: Request, res: Response) => {
+router.get('/file/:token/download', refuseLinkPreviews, validateTokenParam, async (req: Request, res: Response) => {
   const share = await loadShare(req, res);
   if (!share) return;
+  if (req.method === 'HEAD') return share.files.length === 1 ? sendSingleHead(res, share.files[0]) : sendZipHead(res, share);
   if (share.files.length === 1) return sendSingle(res, share, share.files[0]);
   return sendZip(res, share);
 });
 
 // GET /api/file/:token/files/:fileId/download[?ticket]  →  one file of the share
-router.get('/file/:token/files/:fileId/download', validateTokenParam, async (req: Request, res: Response) => {
+router.get('/file/:token/files/:fileId/download', refuseLinkPreviews, validateTokenParam, async (req: Request, res: Response) => {
   const share = await loadShare(req, res);
   if (!share) return;
   const file = share.files.find((f) => f.id === String(req.params.fileId));
@@ -190,6 +211,7 @@ router.get('/file/:token/files/:fileId/download', validateTokenParam, async (req
     return sendError(res, 400, 'BAD_REQUEST', 'This link can be downloaded only once, as a whole: use "Download all"');
   }
   if (!fileAvailable(share, file)) return sendGone(res, 'exhausted');
+  if (req.method === 'HEAD') return sendSingleHead(res, file);
   return sendSingle(res, share, file);
 });
 

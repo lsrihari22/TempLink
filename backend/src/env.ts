@@ -106,6 +106,7 @@ export const env = {
 
   // Rate limits: max requests per client per 15-minute window
   RATE_LIMIT_API: toInt(process.env.RATE_LIMIT_API, 100),
+  RATE_LIMIT_STATUS: toInt(process.env.RATE_LIMIT_STATUS, 600),
   RATE_LIMIT_UPLOAD: toInt(process.env.RATE_LIMIT_UPLOAD, 10),
   RATE_LIMIT_DOWNLOAD: toInt(process.env.RATE_LIMIT_DOWNLOAD, 60),
   // Password attempts per client *per file*
@@ -124,6 +125,7 @@ export const env = {
   // true  = keep rows (marked deleted) forever; false = purge rows after the window below
   CLEANUP_SOFT_DELETE_ONLY: toBool(process.env.CLEANUP_SOFT_DELETE_ONLY, false),
   CLEANUP_PURGE_AFTER_HOURS: toInt(process.env.CLEANUP_PURGE_AFTER_HOURS, 24),
+  REPORT_RETENTION_DAYS: toInt(process.env.REPORT_RETENTION_DAYS, 90),
   // Do not delete a blob until this long after its last download started (protects in-flight streams)
   CLEANUP_DOWNLOAD_GRACE_MINUTES: toInt(process.env.CLEANUP_DOWNLOAD_GRACE_MINUTES, 15),
   // Half-finished uploads in the tmp folder older than this are removed

@@ -218,4 +218,12 @@ describe('LinkManager', () => {
     renderManager(old)
     expect(screen.queryByRole('button', { name: 'Delete this file now' })).not.toBeInTheDocument()
   })
+
+  it('has no direct download link for burn-after-reading links, and explains the direct link elsewhere', () => {
+    renderManager(makeUpload({ burnAfterReading: true }))
+    expect(screen.queryByText('Direct download')).not.toBeInTheDocument()
+    cleanup()
+    renderManager(makeUpload())
+    expect(screen.getByText(/starts downloading as soon as it is opened/)).toBeInTheDocument()
+  })
 })

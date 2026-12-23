@@ -127,9 +127,9 @@ export type ReportData = { token: string; reported: true };
 
 export type ReportedShare = {
   token: string;
-  status: FileStatus;
-  createdAt: string | Date;
-  expiresAt: string | Date;
+  status: FileStatus | 'missing';
+  createdAt: string | Date | null;
+  expiresAt: string | Date | null;
   fileCount: number;
   totalSize: number;
   passwordProtected: boolean;
