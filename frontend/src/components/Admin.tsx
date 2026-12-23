@@ -82,9 +82,17 @@ export default function Admin() {
     setNotice(null)
     setWarning(null)
     const request = action === 'remove' ? removeReportedShare(adminKey, share.token) : dismissReportedShare(adminKey, share.token)
-    const res = await request.catch(() => ({ error: { code: 'NETWORK' as const, message: 'Network error' } }))
+    const body = await request.catch(() => null)
+    const res = body && typeof body === 'object' ? body : { error: { code: 'NETWORK' as const, message: 'Network error' } }
+    const setRemoved = () =>
+      setState((s) =>
+        s.status === 'ready'
+          ? { ...s, shares: s.shares.map((x) => (x.token === share.token ? { ...x, status: 'removed' as const } : x)) }
+          : s,
+      )
     if ('error' in res) {
       if (res.error.code === 'UNAUTHORIZED') return signOut()
+      if (res.error.code === 'REMOVED') setRemoved()
       setWarning(errorMessage(res.error))
       return
     }
@@ -93,11 +101,7 @@ export default function Admin() {
       setWarning(
         `Link ${share.token} no longer works, but ${failed} file${failed === 1 ? '' : 's'} could not be deleted from the server. Try again, and check the server log if it keeps failing.`,
       )
-      setState((s) =>
-        s.status === 'ready'
-          ? { ...s, shares: s.shares.map((x) => (x.token === share.token ? { ...x, status: 'removed' as const } : x)) }
-          : s,
-      )
+      setRemoved()
       return
     }
     setNotice(action === 'remove' ? `Link ${share.token} was removed and its files deleted.` : `Reports for ${share.token} were dismissed.`)
