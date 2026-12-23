@@ -381,7 +381,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
       )}
       <form className="space-y-6" onSubmit={handleSubmit}>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">Share files</h1>
+          <h2 className="text-2xl font-semibold tracking-tight text-fg">Share files</h2>
           <p className="mt-1 text-sm text-fg-muted">
             Up to {config.maxFiles} files in one link · {formatBytes(config.maxFileSizeBytes)} each · the link expires
             automatically.
