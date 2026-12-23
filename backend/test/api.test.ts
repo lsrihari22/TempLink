@@ -1176,4 +1176,31 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(res.status, 200);
     assert.equal(res.text, TEXT);
   });
+
+  it('an open report stays on the admin list after its link was purged, and can still be closed', async () => {
+    const token = await uploadToken();
+    await report(token, { reason: 'malware', details: 'fake invoice' });
+    await prisma.share.update({ where: { token }, data: { isDeleted: true, deletedAt: new Date(Date.now() - 48 * 3_600_000) } });
+    await runCleanup();
+    assert.equal(await prisma.share.findUnique({ where: { token } }), null);
+
+    const [gone] = (await admin('get', '/reports')).body.data.shares;
+    assert.equal(gone.token, token);
+    assert.equal(gone.status, 'missing');
+    assert.deepEqual(gone.files, []);
+    assert.equal(gone.reports[0].details, 'fake invoice');
+
+    const res = await admin('post', `/shares/${token}/dismiss`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.resolvedReports, 1);
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+    assert.equal((await prisma.report.findFirst({ where: { shareToken: token } }))?.resolution, 'dismissed');
+  });
+
+  it('several takedowns of one link at the same moment leave exactly one record', async () => {
+    const token = await uploadToken();
+    const results = await Promise.all(Array.from({ length: 5 }, () => admin('post', `/shares/${token}/remove`)));
+    assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 200, 200]);
+    assert.equal(await prisma.report.count({ where: { shareToken: token } }), 1);
+  });
 });
