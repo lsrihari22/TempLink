@@ -64,8 +64,9 @@ model ShareFile {
 
 model Report {
   id         String    @id @default(uuid())
-  shareId    String
-  share      Share     @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  shareId    String?
+  share      Share?    @relation(fields: [shareId], references: [id], onDelete: SetNull)
+  shareToken String
   reason     String
   details    String?
   createdAt  DateTime  @default(now())
@@ -74,5 +75,6 @@ model Report {
 
   @@index([shareId])
   @@index([resolvedAt])
+  @@index([createdAt])
   @@map("reports")
 }

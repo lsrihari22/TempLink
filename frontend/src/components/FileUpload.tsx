@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import axios from 'axios'
 import { useDropzone } from 'react-dropzone'
-import { CircleCheck, CloudUpload, Flame, KeyRound, Pencil, Plus, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, CircleCheck, CloudUpload, Flame, KeyRound, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 
 import type { PublicConfig, UploadData } from '@templink/shared/types'
 import { uploadFormData } from '../services/api'
@@ -65,6 +65,7 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const [burn, setBurn] = useState(false)
   const [encrypt, setEncrypt] = useState(false)
   const [canEncrypt] = useState(encryptionSupported)
+  const [moreOptions, setMoreOptions] = useState(false)
   const [expiry, setExpiry] = useState<ExpiryChoice>(null)
   const [customExpiresAt, setCustomExpiresAt] = useState('')
   const [password, setPassword] = useState('')
@@ -81,6 +82,8 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
   const canSubmit = files.length > 0 && !loading
   const maxDownloadsValue = burn ? '1' : (maxDownloads ?? String(config.defaultMaxDownloads))
   const totalSize = files.reduce((sum, f) => sum + f.size, 0)
+  const optionInUse = password !== '' || burn || encrypt
+  const showOptions = moreOptions || optionInUse
 
   const presets = useMemo(() => {
     const list = EXPIRY_PRESET_HOURS.filter((h) => h <= config.maxExpiryHours)
@@ -447,7 +450,22 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
             </p>
           </div>
 
-          <div className="space-y-1.5">
+          <button
+            type="button"
+            aria-expanded={showOptions}
+            aria-controls="password-option burn-option encrypt-option"
+            disabled={optionInUse}
+            onClick={() => setMoreOptions((open) => !open)}
+            className="flex items-center justify-between gap-3 rounded-xl bg-surface-muted px-3 py-2.5 text-left text-sm font-medium text-fg-soft ring-1 ring-inset ring-line focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 sm:hidden"
+          >
+            <span>
+              More options
+              <span className="block text-xs font-normal text-fg-muted">Password, burn after reading, encryption</span>
+            </span>
+            <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showOptions ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+
+          <div id="password-option" className={`space-y-1.5 ${showOptions ? '' : 'hidden sm:block'}`}>
             <label className={labelClasses} htmlFor="password">
               Password (optional)
             </label>
@@ -465,8 +483,10 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         </div>
 
         <div
+          id="burn-option"
           className={
-            'flex items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
+            (showOptions ? 'flex ' : 'hidden sm:flex ') +
+            'items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
             (burn ? 'bg-orange-50 ring-orange-300 dark:bg-orange-500/10 dark:ring-orange-500/40' : 'bg-surface-muted ring-line')
           }
         >
@@ -491,8 +511,10 @@ export default function FileUpload({ onSuccess }: FileUploadProps) {
         </div>
 
         <div
+          id="encrypt-option"
           className={
-            'flex items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
+            (showOptions ? 'flex ' : 'hidden sm:flex ') +
+            'items-start gap-3 rounded-xl p-3 ring-1 ring-inset transition-colors ' +
             (encrypt ? 'bg-brand-50 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-500/40' : 'bg-surface-muted ring-line')
           }
         >
@@ -833,7 +855,7 @@ function DropArea({ files, names, descriptions, config, totalSize, onAdd, onRena
             <p className="mt-1 text-xs text-fg-muted">
               Any file type · up to {config.maxFiles} files · {formatBytes(config.maxTotalSizeBytes)} in total
             </p>
-            <p className="mt-1 text-xs text-fg-muted">
+            <p className="mt-1 hidden text-xs text-fg-muted sm:block">
               Tip: drop files anywhere on the page, or paste them with{' '}
               <kbd className="rounded border border-line-strong px-1 font-sans text-[10px]">Ctrl</kbd>+
               <kbd className="rounded border border-line-strong px-1 font-sans text-[10px]">V</kbd>

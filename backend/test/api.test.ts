@@ -1096,4 +1096,84 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.equal(shared.fileCount, 1);
     assert.deepEqual(shared.files, []);
   });
+
+  it('a removed link is purged but its reports stay as a record until the retention time is over', async () => {
+    const token = await uploadToken();
+    await report(token, { reason: 'illegal', details: 'stolen photos' });
+    const open = await uploadToken();
+    await report(open, { reason: 'other' });
+    await admin('post', `/shares/${token}/remove`);
+    await prisma.share.update({ where: { token }, data: { deletedAt: new Date(Date.now() - 48 * 3_600_000) } });
+
+    await runCleanup();
+    assert.equal(await prisma.share.findUnique({ where: { token } }), null);
+    const [kept] = await prisma.report.findMany({ where: { shareToken: token } });
+    assert.equal(kept.shareId, null);
+    assert.equal(kept.reason, 'illegal');
+    assert.equal(kept.details, 'stolen photos');
+    assert.equal(kept.resolution, 'removed');
+
+    await prisma.report.updateMany({ data: { createdAt: new Date(Date.now() - 89 * 86_400_000) } });
+    await runCleanup();
+    assert.equal(await prisma.report.count(), 2);
+
+    await prisma.report.updateMany({ data: { createdAt: new Date(Date.now() - 91 * 86_400_000) } });
+    await runCleanup();
+    assert.deepEqual((await prisma.report.findMany()).map((r) => r.shareToken), [open]);
+  });
+
+  it('removing a link nobody reported leaves one record, also when removed twice', async () => {
+    const token = await uploadToken();
+    await admin('post', `/shares/${token}/remove`);
+    await admin('post', `/shares/${token}/remove`);
+    const records = await prisma.report.findMany({ where: { shareToken: token } });
+    assert.deepEqual(records.map((r) => [r.reason, r.resolution]), [['admin', 'removed']]);
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+  });
+
+  // ---------------------------------------------------------------- link previews
+
+  it('HEAD requests describe the download without using it up', async () => {
+    const one = await uploadToken({ burnAfterReading: 'true' });
+    const head = await request(app).head(`/api/file/${one}/download`);
+    assert.equal(head.status, 200);
+    assert.equal(head.headers['content-length'], String(TEXT.length));
+    assert.match(head.headers['content-disposition'], /hello\.txt/);
+
+    const many = await uploadToken({ maxDownloads: '1' }, THREE_FILES);
+    const [file] = await shareFiles(many);
+    const zip = await request(app).head(`/api/file/${many}/download`);
+    assert.equal(zip.status, 200);
+    assert.equal(zip.headers['content-type'], 'application/zip');
+    assert.equal((await request(app).head(`/api/file/${many}/files/${file.id}/download`)).status, 200);
+
+    const locked = await uploadToken({ password: 'secret123' });
+    assert.equal((await request(app).head(`/api/file/${locked}/download`)).status, 401);
+
+    for (const f of [...(await shareFiles(one)), ...(await shareFiles(many))]) assert.equal(f.downloadCount, 0);
+    assert.equal((await download(one)).text, TEXT);
+  });
+
+  it('chat apps fetching a link preview cannot use up a download; browsers still can', async () => {
+    const token = await uploadToken({ burnAfterReading: 'true' });
+    const [file] = await shareFiles(token);
+    const bots = [
+      'WhatsApp/2.23.20.0 A',
+      'facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+      'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+      'TelegramBot (like TwitterBot)',
+      'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+    ];
+    for (const bot of bots) {
+      for (const url of [`/api/file/${token}/download`, `/api/file/${token}/files/${file.id}/download`]) {
+        const res = await request(app).get(url).set('User-Agent', bot);
+        assert.equal(res.status, 403, bot);
+      }
+    }
+    assert.equal((await info(token)).body.data.status, 'active');
+    const phone = 'Mozilla/5.0 (Linux; Android 14; CUBOT X70) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+    const res = await download(token).set('User-Agent', phone);
+    assert.equal(res.status, 200);
+    assert.equal(res.text, TEXT);
+  });
 });

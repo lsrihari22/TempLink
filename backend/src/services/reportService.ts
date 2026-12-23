@@ -20,8 +20,8 @@ export type ReportedShare = {
   reports: { id: string; reason: string; details: string | null; createdAt: Date }[];
 };
 
-export async function addReport(shareId: string, reason: ReportReason, details: string | null): Promise<void> {
-  await prisma.report.create({ data: { shareId, reason, details } });
+export async function addReport(share: { id: string; token: string }, reason: ReportReason, details: string | null): Promise<void> {
+  await prisma.report.create({ data: { shareId: share.id, shareToken: share.token, reason, details } });
 }
 
 export async function openReports(): Promise<ReportedShare[]> {
@@ -73,7 +73,21 @@ export async function removeShare(token: string): Promise<{ found: boolean; reso
   for (const key of share.files.flatMap(blobKeys)) {
     await storageService.delete(key).catch((e) => console.error('blob delete failed:', e));
   }
-  return { found: true, resolved: await resolveReports(share.id, 'removed') };
+  const resolved = await resolveReports(share.id, 'removed');
+  const recorded = await prisma.report.count({ where: { shareId: share.id, resolution: 'removed' } });
+  if (recorded === 0) {
+    await prisma.report.create({
+      data: { shareId: share.id, shareToken: share.token, reason: 'admin', resolvedAt: now, resolution: 'removed' },
+    });
+  }
+  return { found: true, resolved };
+}
+
+export async function purgeOldReports(olderThan: Date): Promise<number> {
+  const { count } = await prisma.report.deleteMany({
+    where: { createdAt: { lte: olderThan }, OR: [{ shareId: null }, { resolvedAt: { not: null } }] },
+  });
+  return count;
 }
 
 export async function dismissReports(token: string): Promise<{ found: boolean; resolved: number }> {

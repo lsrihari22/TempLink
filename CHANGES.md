@@ -139,5 +139,13 @@
 - New status `removed`: the download page says "This link was removed"; the share panel and My links show it too. New column `shares.removedAt` (migration `add_reports`).
 - `/terms` page (rules, what is stored and for how long, what stays in the browser, no guarantees), linked from the footer.
 
+## Site fixes (follow-up)
+- `POST /api/status` (polled every 15 s by each open tab) has its own rate limit, `RATE_LIMIT_STATUS` (default 600 per 15 min), and no longer counts towards `RATE_LIMIT_API`. Before, two open tabs could lock a visitor out of the whole site.
+- Downloads can't be used up by accident: `HEAD` requests answer with the headers only, link-preview bots (WhatsApp, Slack, Telegram, Discord, search engines…) get 403 on the download URLs, and burn-after-reading links no longer show a direct download link.
+- Reports are kept after their link is purged (`reports.shareToken`, `shareId` becomes null; migration `keep_reports`) and deleted `REPORT_RETENTION_DAYS` (default 90) after they were sent. Removing an unreported link leaves a record as well. The terms page says so.
+- Phones: file rows on the download page fit the screen; password, burn and encryption are folded under "More options" on the upload form (always visible on wider screens).
+- New pages open at the top; every page has its own tab title (file names are never put there, so they don't end up in the browser history); ended links have a headline that says what happened.
+- Open Graph / Twitter tags and `og.png` for link previews in chats. nginx fills in the site's address.
+
 ## Migration
-Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`; then `add_reports`.
+Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`; then `add_reports`; then `keep_reports`.

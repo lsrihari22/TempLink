@@ -43,14 +43,17 @@ export default function Terms() {
         <ul className="list-disc space-y-1 pl-5">
           <li>
             Your files, their names and sizes, the optional sender name and notes, until the link expires, its downloads are used up,
-            you delete it, or it is removed. Files are then deleted, and the remaining record within about a day.
+            you delete it, or it is removed. Files are then deleted, and their names, notes and other details within about a day.
           </li>
           <li>Passwords only as a one-way hash; your delete key only as a one-way hash.</li>
           <li>
             With end-to-end encryption, files, names, notes and previews are encrypted in your browser. TempLink only stores data it
             cannot read; the key stays in the link.
           </li>
-          <li>Reports: the reason and the details the reporter typed, until the link is gone.</li>
+          <li>
+            Reports: the link code, the reason, the details the reporter typed and what was decided, for about 90 days. The same goes
+            for a record of links removed by TempLink.
+          </li>
           <li>Server logs with IP addresses and the pages requested, used to keep the service running and to stop abuse.</li>
         </ul>
       </Section>

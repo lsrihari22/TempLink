@@ -25,7 +25,7 @@ router.post('/file/:token/report', validateTokenParam, async (req: Request, res:
   const status = statusOf(share);
   if (status !== 'active') return sendGone(res, status);
 
-  await addReport(share.id, body.reason as ReportReason, details || null);
+  await addReport(share, body.reason as ReportReason, details || null);
   return res.status(201).json({ data: { token: share.token, reported: true } });
 });
 

@@ -32,7 +32,7 @@ export default function DownloadsLeft({ left, max, size = 'sm' }: DownloadsLeftP
       title={left === 1 ? 'This is the last download' : undefined}
     >
       {max <= 10 && left > 0 && (
-        <span className={`flex ${max > 5 ? 'gap-0.5' : 'gap-1'}`} aria-hidden="true">
+        <span className={`${md ? 'flex' : 'hidden sm:flex'} ${max > 5 ? 'gap-0.5' : 'gap-1'}`} aria-hidden="true">
           {Array.from({ length: max }, (_, i) => (
             <span
               key={i}

@@ -420,4 +420,18 @@ describe('FileUpload', () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(UPLOADED, [expect.any(File)]))
     expect(api.uploadFormData).toHaveBeenCalledTimes(2)
   })
+
+  it('"More options" (phones) opens and closes, and stays open while an option is used', async () => {
+    const user = userEvent.setup()
+    render(<FileUpload />)
+    const toggle = screen.getByRole('button', { name: /^More options/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(screen.getByRole('checkbox', { name: 'Burn after reading' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toBeDisabled()
+  })
 })
