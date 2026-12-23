@@ -11,8 +11,8 @@ export default function Hero() {
   return (
     <section aria-labelledby="hero-title" className="pb-2 text-center sm:pb-4 sm:pt-4">
       <h1 id="hero-title" className="text-balance text-3xl font-bold tracking-tight text-fg sm:text-5xl">
-        Send files with a link that{' '}
-        <span className="text-brand-600 dark:text-brand-400">disappears</span>
+        Send files with a{' '}
+        <span className="text-brand-600 dark:text-brand-400">temporary link</span>
       </h1>
       <p className="mx-auto mt-3 max-w-xl text-pretty text-base text-fg-soft sm:mt-4 sm:text-lg">
         Upload your files, send the link, and TempLink deletes them when time runs out. Nobody needs an account.
