@@ -139,7 +139,7 @@ export type ReportedShare = {
   reports: { id: string; reason: ReportReason; details: string | null; createdAt: string | Date }[];
 };
 export type AdminReportsData = { shares: ReportedShare[] };
-export type AdminActionData = { token: string; resolvedReports: number; removed?: true; dismissed?: true };
+export type AdminActionData = { token: string; resolvedReports: number; failedFiles?: number; removed?: true; dismissed?: true };
 
 export type PublicConfigResponse = ApiSuccess<PublicConfig> | ApiError;
 export type FileUploadResponse = ApiSuccess<UploadData> | ApiError;

@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import type { Request, Response } from 'express';
 import { env } from '../env.js';
 
@@ -50,7 +50,6 @@ export const reportLimiter = rateLimit({
 export const unlockLimiter = rateLimit({
   ...common,
   limit: env.RATE_LIMIT_UNLOCK,
-  keyGenerator: (req: Request) => `${req.ip}:${String(req.params?.token ?? '')}`,
-  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request) => `${ipKeyGenerator(req.ip ?? '')}:${String(req.params?.token ?? '')}`,
   handler: makeHandler('RATE_LIMITED', 'Too many password attempts, please try again later.'),
 });

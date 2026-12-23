@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../database/client.js';
 import { storageService } from './storageService.js';
 import { blobKeys, get, getMany, statusOf, type FileStatus } from './fileService.js';
@@ -49,45 +50,84 @@ export async function openReports(): Promise<ReportedShare[]> {
   });
 }
 
-export async function removeShare(token: string): Promise<{ found: boolean; resolved: number }> {
-  const share = await get(token);
-  if (!share) return { found: false, resolved: 0 };
-  const now = new Date();
-  const resolved = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "shares" WHERE "id" = ${share.id} FOR UPDATE`;
-    await tx.share.update({
-      where: { id: share.id },
-      data: { removedAt: share.removedAt ?? now, isDeleted: true, deletedAt: share.deletedAt ?? now },
-    });
-    const { count } = await tx.report.updateMany({
-      where: { shareToken: token, resolvedAt: null },
-      data: { resolvedAt: now, resolution: 'removed' },
-    });
-    if ((await tx.report.count({ where: { shareToken: token, resolution: 'removed' } })) === 0) {
-      await tx.report.create({
-        data: { shareId: share.id, shareToken: token, reason: 'admin', resolvedAt: now, resolution: 'removed' },
-      });
-    }
-    return count;
-  });
-  for (const key of share.files.flatMap(blobKeys)) {
-    await storageService.delete(key).catch((e) => console.error('blob delete failed:', e));
-  }
-  return { found: true, resolved };
+async function lockShare(tx: Prisma.TransactionClient, token: string) {
+  const rows = await tx.$queryRaw<{ id: string; removedAt: Date | null; deletedAt: Date | null }[]>`
+    SELECT "id", "removedAt", "deletedAt" FROM "shares" WHERE "token" = ${token} FOR UPDATE
+  `;
+  return rows[0] ?? null;
 }
 
-export async function purgeOldReports(olderThan: Date): Promise<number> {
-  const { count } = await prisma.report.deleteMany({
-    where: { createdAt: { lte: olderThan }, OR: [{ shareId: null }, { resolvedAt: { not: null } }, { share: { isDeleted: true } }] },
+async function closeAsRemoved(tx: Prisma.TransactionClient, token: string): Promise<number> {
+  const { count } = await tx.report.updateMany({
+    where: { shareToken: token, resolvedAt: null },
+    data: { resolvedAt: new Date(), resolution: 'removed' },
   });
   return count;
 }
 
-export async function dismissReports(token: string): Promise<{ found: boolean; resolved: number }> {
-  const { count } = await prisma.report.updateMany({
-    where: { shareToken: token, resolvedAt: null },
-    data: { resolvedAt: new Date(), resolution: 'dismissed' },
+export async function removeShare(token: string): Promise<{ found: boolean; resolved: number; failedFiles: number }> {
+  const share = await get(token);
+  if (!share) return { found: false, resolved: 0, failedFiles: 0 };
+
+  const marked = await prisma.$transaction(async (tx) => {
+    const locked = await lockShare(tx, token);
+    if (!locked) return false;
+    const now = new Date();
+    await tx.share.update({
+      where: { id: locked.id },
+      data: { removedAt: locked.removedAt ?? now, isDeleted: true, deletedAt: locked.deletedAt ?? now },
+    });
+    const recorded = await tx.report.count({
+      where: { shareToken: token, OR: [{ resolution: 'removed' }, { resolvedAt: null }] },
+    });
+    if (recorded === 0) {
+      await tx.report.create({
+        data: { shareId: locked.id, shareToken: token, reason: 'admin', resolvedAt: now, resolution: 'removed' },
+      });
+    }
+    return true;
   });
-  const found = count > 0 || (await prisma.share.count({ where: { token } })) > 0;
-  return { found, resolved: count };
+  if (!marked) return { found: false, resolved: 0, failedFiles: 0 };
+
+  let failedFiles = 0;
+  for (const file of share.files) {
+    let failed = false;
+    for (const key of blobKeys(file)) {
+      await storageService.delete(key).catch((e) => {
+        console.error('blob delete failed:', e);
+        failed = true;
+      });
+    }
+    if (failed) failedFiles += 1;
+  }
+
+  const resolved = failedFiles === 0 ? await closeAsRemoved(prisma, token) : 0;
+  return { found: true, resolved, failedFiles };
+}
+
+export async function purgeShare(token: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const locked = await lockShare(tx, token);
+    if (locked?.removedAt) await closeAsRemoved(tx, token);
+    await tx.share.delete({ where: { token } });
+  });
+}
+
+export async function purgeOldReports(olderThan: Date): Promise<number> {
+  const { count } = await prisma.report.deleteMany({
+    where: { createdAt: { lte: olderThan }, OR: [{ shareId: null }, { resolvedAt: { not: null } }, { share: { isDeleted: true, removedAt: null } }] },
+  });
+  return count;
+}
+
+export async function dismissReports(token: string): Promise<{ found: boolean; removed: boolean; resolved: number }> {
+  return prisma.$transaction(async (tx) => {
+    const locked = await lockShare(tx, token);
+    if (locked?.removedAt) return { found: true, removed: true, resolved: 0 };
+    const { count } = await tx.report.updateMany({
+      where: { shareToken: token, resolvedAt: null },
+      data: { resolvedAt: new Date(), resolution: 'dismissed' },
+    });
+    return { found: locked !== null || count > 0, removed: false, resolved: count };
+  });
 }

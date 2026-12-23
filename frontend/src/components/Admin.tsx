@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Ban, CircleCheck, ExternalLink, Flag, KeyRound, LoaderCircle, LogOut, RotateCcw } from 'lucide-react'
+import { Ban, CircleCheck, ExternalLink, Flag, KeyRound, LoaderCircle, LogOut, RotateCcw, TriangleAlert } from 'lucide-react'
 import type { ReportedShare } from '@templink/shared/types'
 import { dismissReportedShare, getReports, removeReportedShare } from '../services/api'
 import { errorMessage, type UiError } from '../utils/errors'
@@ -26,7 +26,7 @@ const STATUS_LABEL: Record<ReportedShare['status'], string> = {
   deleted: 'Deleted by the uploader',
   exhausted: 'Used up',
   burned: 'Burned',
-  removed: 'Removed',
+  removed: 'Removed, but some files may still be on the server',
   missing: 'The link has already ended',
 }
 
@@ -36,10 +36,12 @@ export default function Admin() {
   const [state, setState] = useState<State>(adminKey ? { status: 'loading' } : { status: 'locked' })
   const [loginError, setLoginError] = useState<UiError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
 
   const signOut = useCallback(() => {
     sessionStorage.removeItem(KEY_STORAGE)
     setAdminKey(null)
+    setWarning(null)
     setState({ status: 'locked' })
   }, [])
 
@@ -77,10 +79,25 @@ export default function Admin() {
 
   async function act(share: ReportedShare, action: 'remove' | 'dismiss') {
     if (!adminKey) return
-    const res = action === 'remove' ? await removeReportedShare(adminKey, share.token) : await dismissReportedShare(adminKey, share.token)
+    setNotice(null)
+    setWarning(null)
+    const request = action === 'remove' ? removeReportedShare(adminKey, share.token) : dismissReportedShare(adminKey, share.token)
+    const res = await request.catch(() => ({ error: { code: 'NETWORK' as const, message: 'Network error' } }))
     if ('error' in res) {
       if (res.error.code === 'UNAUTHORIZED') return signOut()
-      setNotice(errorMessage(res.error))
+      setWarning(errorMessage(res.error))
+      return
+    }
+    const failed = res.data.failedFiles ?? 0
+    if (failed > 0) {
+      setWarning(
+        `Link ${share.token} no longer works, but ${failed} file${failed === 1 ? '' : 's'} could not be deleted from the server. Try again, and check the server log if it keeps failing.`,
+      )
+      setState((s) =>
+        s.status === 'ready'
+          ? { ...s, shares: s.shares.map((x) => (x.token === share.token ? { ...x, status: 'removed' as const } : x)) }
+          : s,
+      )
       return
     }
     setNotice(action === 'remove' ? `Link ${share.token} was removed and its files deleted.` : `Reports for ${share.token} were dismissed.`)
@@ -144,7 +161,10 @@ export default function Admin() {
           <h1 className="text-2xl font-semibold tracking-tight text-fg">Reported links</h1>
         </div>
         <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={() => adminKey && void load(adminKey)}>
+          <Button variant="ghost" size="sm" onClick={() => {
+              setWarning(null)
+              if (adminKey) void load(adminKey)
+            }}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             Refresh
           </Button>
@@ -159,6 +179,13 @@ export default function Admin() {
         <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30" role="status">
           <CircleCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
           {notice}
+        </p>
+      )}
+
+      {warning && (
+        <p className="flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30" role="alert">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {warning}
         </p>
       )}
 
@@ -201,9 +228,11 @@ function ReportedRow({ share, onAct }: { share: ReportedShare; onAct: (action: '
     setBusy(action)
     await onAct(action)
     setBusy(null)
+    setConfirming(false)
   }
 
   const gone = share.status === 'missing'
+  const removed = share.status === 'removed'
   const contents = gone
     ? `Link ${share.token}`
     : share.encrypted
@@ -249,23 +278,27 @@ function ReportedRow({ share, onAct }: { share: ReportedShare; onAct: (action: '
         )}
         {confirming ? (
           <>
-            <span className="text-sm text-fg-soft">Remove the link and delete its files for good?</span>
+            <span className="text-sm text-fg-soft">
+              {removed ? 'Try to delete the remaining files for good?' : 'Remove the link and delete its files for good?'}
+            </span>
             <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button variant="danger" size="sm" loading={busy === 'remove'} onClick={() => void run('remove')}>
-              Yes, remove
+              {removed ? 'Yes, delete' : 'Yes, remove'}
             </Button>
           </>
         ) : (
           <>
-            <Button variant="secondary" size="sm" loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void run('dismiss')}>
-              Dismiss reports
-            </Button>
+            {!removed && (
+              <Button variant="secondary" size="sm" loading={busy === 'dismiss'} disabled={busy !== null} onClick={() => void run('dismiss')}>
+                Dismiss reports
+              </Button>
+            )}
             {!gone && (
               <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => setConfirming(true)}>
                 <Ban className="h-4 w-4" aria-hidden="true" />
-                Remove link
+                {removed ? 'Delete files again' : 'Remove link'}
               </Button>
             )}
           </>
