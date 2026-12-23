@@ -42,7 +42,7 @@ export default function Terms() {
       <Section title="What TempLink stores, and for how long">
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            Your files, their names and sizes, the optional sender name and notes, until the link expires, its downloads are used up,
+            Your files, small preview pictures of images and PDFs, file names and sizes, the optional sender name and notes, until the link expires, its downloads are used up,
             you delete it, or it is removed. Files are then deleted, and their names, notes and other details within about a day.
           </li>
           <li>Passwords only as a one-way hash; your delete key only as a one-way hash.</li>
@@ -54,13 +54,16 @@ export default function Terms() {
             Reports: the link code, the reason, the details the reporter typed and what was decided, for about 90 days. The same goes
             for a record of links removed by TempLink.
           </li>
-          <li>Server logs with IP addresses and the pages requested, used to keep the service running and to stop abuse.</li>
+          <li>
+            Server logs with IP addresses, browser types and the addresses requested (including link codes), used to keep the service
+            running and to stop abuse. They have no fixed deletion date.
+          </li>
         </ul>
       </Section>
 
       <Section title="What stays in your browser">
         <p>
-          There are no accounts, no cookies and no tracking. &ldquo;My links&rdquo; and your theme choice are saved in your own browser
+          There are no accounts, no cookies and no tracking. &ldquo;My links&rdquo;, your theme choice and the name you last shared under are saved in your own browser
           (local storage), not in an account; to show live statuses, My links only sends the link codes to TempLink. Clearing your
           browser data removes them.
         </p>

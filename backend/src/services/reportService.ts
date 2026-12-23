@@ -8,9 +8,9 @@ export const MAX_REPORT_DETAILS_LENGTH = 500;
 
 export type ReportedShare = {
   token: string;
-  status: FileStatus;
-  createdAt: Date;
-  expiresAt: Date;
+  status: FileStatus | 'missing';
+  createdAt: Date | null;
+  expiresAt: Date | null;
   fileCount: number;
   totalSize: number;
   passwordProtected: boolean;
@@ -25,73 +25,69 @@ export async function addReport(share: { id: string; token: string }, reason: Re
 }
 
 export async function openReports(): Promise<ReportedShare[]> {
-  const rows = await prisma.share.findMany({
-    where: { reports: { some: { resolvedAt: null } } },
-    select: { token: true, reports: { where: { resolvedAt: null }, orderBy: { createdAt: 'desc' } } },
+  const rows = await prisma.report.findMany({ where: { resolvedAt: null }, orderBy: { createdAt: 'desc' } });
+  const byToken = new Map<string, typeof rows>();
+  for (const row of rows) byToken.set(row.shareToken, [...(byToken.get(row.shareToken) ?? []), row]);
+  const shares = new Map((await getMany([...byToken.keys()])).map((s) => [s.token, s]));
+  return [...byToken].map(([token, reports]) => {
+    const share = shares.get(token);
+    const files = share?.files ?? [];
+    const encrypted = share ? share.encryptedManifest !== null : false;
+    return {
+      token,
+      status: share ? statusOf(share) : ('missing' as const),
+      createdAt: share?.createdAt ?? null,
+      expiresAt: share?.expiresAt ?? null,
+      fileCount: files.length,
+      totalSize: files.reduce((sum, f) => sum + f.size, 0),
+      passwordProtected: share ? share.passwordHash !== null : false,
+      encrypted,
+      burnAfterReading: share?.burnAfterReading ?? false,
+      files: encrypted ? [] : files.map((f) => ({ name: f.originalName, mimeType: f.mimeType, size: f.size })),
+      reports: reports.map((r) => ({ id: r.id, reason: r.reason, details: r.details, createdAt: r.createdAt })),
+    };
   });
-  const shares = new Map((await getMany(rows.map((r) => r.token))).map((s) => [s.token, s]));
-  return rows
-    .flatMap((row) => {
-      const share = shares.get(row.token);
-      if (!share) return [];
-      const encrypted = share.encryptedManifest !== null;
-      return [
-        {
-          token: share.token,
-          status: statusOf(share),
-          createdAt: share.createdAt,
-          expiresAt: share.expiresAt,
-          fileCount: share.files.length,
-          totalSize: share.files.reduce((sum, f) => sum + f.size, 0),
-          passwordProtected: share.passwordHash !== null,
-          encrypted,
-          burnAfterReading: share.burnAfterReading,
-          files: encrypted ? [] : share.files.map((f) => ({ name: f.originalName, mimeType: f.mimeType, size: f.size })),
-          reports: row.reports.map((r) => ({ id: r.id, reason: r.reason, details: r.details, createdAt: r.createdAt })),
-        },
-      ];
-    })
-    .sort((a, b) => b.reports[0].createdAt.getTime() - a.reports[0].createdAt.getTime());
-}
-
-async function resolveReports(shareId: string, resolution: 'removed' | 'dismissed'): Promise<number> {
-  const { count } = await prisma.report.updateMany({
-    where: { shareId, resolvedAt: null },
-    data: { resolvedAt: new Date(), resolution },
-  });
-  return count;
 }
 
 export async function removeShare(token: string): Promise<{ found: boolean; resolved: number }> {
   const share = await get(token);
   if (!share) return { found: false, resolved: 0 };
   const now = new Date();
-  await prisma.share.update({
-    where: { id: share.id },
-    data: { removedAt: share.removedAt ?? now, isDeleted: true, deletedAt: share.deletedAt ?? now },
+  const resolved = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "shares" WHERE "id" = ${share.id} FOR UPDATE`;
+    await tx.share.update({
+      where: { id: share.id },
+      data: { removedAt: share.removedAt ?? now, isDeleted: true, deletedAt: share.deletedAt ?? now },
+    });
+    const { count } = await tx.report.updateMany({
+      where: { shareToken: token, resolvedAt: null },
+      data: { resolvedAt: now, resolution: 'removed' },
+    });
+    if ((await tx.report.count({ where: { shareToken: token, resolution: 'removed' } })) === 0) {
+      await tx.report.create({
+        data: { shareId: share.id, shareToken: token, reason: 'admin', resolvedAt: now, resolution: 'removed' },
+      });
+    }
+    return count;
   });
   for (const key of share.files.flatMap(blobKeys)) {
     await storageService.delete(key).catch((e) => console.error('blob delete failed:', e));
-  }
-  const resolved = await resolveReports(share.id, 'removed');
-  const recorded = await prisma.report.count({ where: { shareId: share.id, resolution: 'removed' } });
-  if (recorded === 0) {
-    await prisma.report.create({
-      data: { shareId: share.id, shareToken: share.token, reason: 'admin', resolvedAt: now, resolution: 'removed' },
-    });
   }
   return { found: true, resolved };
 }
 
 export async function purgeOldReports(olderThan: Date): Promise<number> {
   const { count } = await prisma.report.deleteMany({
-    where: { createdAt: { lte: olderThan }, OR: [{ shareId: null }, { resolvedAt: { not: null } }] },
+    where: { createdAt: { lte: olderThan }, OR: [{ shareId: null }, { resolvedAt: { not: null } }, { share: { isDeleted: true } }] },
   });
   return count;
 }
 
 export async function dismissReports(token: string): Promise<{ found: boolean; resolved: number }> {
-  const share = await prisma.share.findUnique({ where: { token }, select: { id: true } });
-  if (!share) return { found: false, resolved: 0 };
-  return { found: true, resolved: await resolveReports(share.id, 'dismissed') };
+  const { count } = await prisma.report.updateMany({
+    where: { shareToken: token, resolvedAt: null },
+    data: { resolvedAt: new Date(), resolution: 'dismissed' },
+  });
+  const found = count > 0 || (await prisma.share.count({ where: { token } })) > 0;
+  return { found, resolved: count };
 }

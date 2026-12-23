@@ -140,7 +140,8 @@ Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the f
   `archiver`) counts once for every file it contains, skipping files that are used up. The share ends when every file is
   used up. Counting is a single conditional SQL `UPDATE`, so concurrent requests can never exceed
   `maxDownloads`. `HEAD` requests never count, and link-preview bots of chat apps and search engines get a 403 from the
-  download URLs, so pasting a direct link into a chat can't use it up. If the server fails while streaming, the download is given back; if the client disconnects, it stays used.
+  download URLs, so most chat apps can't use up a direct link pasted into them. Unknown bots and email scanners
+  that pose as browsers still can; the share link is always safe. If the server fails while streaming, the download is given back; if the client disconnects, it stays used.
 - **Passwords** are hashed with scrypt. `POST /api/file/:token/unlock {password}` returns a short-lived
   (default 5 min) HMAC-signed ticket bound to that token; the download URL needs `?ticket=`. Unlock attempts are
   rate-limited per client + token. File names/sizes of a locked share are hidden until unlocked (`/info?ticket=` shows them).
@@ -161,7 +162,7 @@ Windows: the Wi-Fi must be a *Private* network and Node.js allowed through the f
   characters, compared in constant time) and the key is kept only in that browser tab. **Remove link** deletes the
   files at once and the link answers 410 `REMOVED` ("removed because it was reported for breaking the rules");
   **Dismiss** closes the reports. Reports outlive their link: the link code, reason, details and outcome are kept for
-  `REPORT_RETENTION_DAYS` (default 90) as a record, and a link removed without a report gets a record too (table `reports`). `/terms` explains the rules and what is stored; the footer links to it.
+  `REPORT_RETENTION_DAYS` (default 90) as a record, and an open report stays on the admin page even when its link has already ended, and a link removed without a report gets a record too (table `reports`). `/terms` explains the rules and what is stored; the footer links to it.
 - **Early delete**: the upload response includes a secret `deleteKey` (only its SHA-256 is stored). The UI keeps it in
   the uploader's browser and offers a "Delete this file now" button.
 - **File type** is detected from the file's first bytes (magic numbers) after upload, so a renamed `.exe` can't pose
