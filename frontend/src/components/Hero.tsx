@@ -14,7 +14,7 @@ export default function Hero() {
         Send a file.{' '}
         <span className="block text-brand-600 dark:text-brand-400">Set when the link expires.</span>
       </h1>
-      <p className="mx-auto mt-3 max-w-xl text-pretty text-base text-fg-soft sm:mt-4 sm:text-lg">
+      <p className="mt-3 text-pretty text-base text-fg-soft sm:mt-4 sm:text-lg lg:-mx-8">
         Upload your files and share the link. People can download them until the link expires, then we remove them from our
         server. No account needed.
       </p>
