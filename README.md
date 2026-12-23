@@ -221,7 +221,8 @@ pnpm --filter backend migrate:deploy           # apply migrations to the product
 NODE_ENV=production DOWNLOAD_SIGNING_SECRET=<64 hex chars> node backend/dist/index.js
 ```
 
-Serve `frontend/dist` from the same origin with `/api` forwarded to the backend (reverse proxy), or build it with
+nginx also sends the security headers in `docker/security-headers.conf` (Content-Security-Policy, no framing); with another
+web server, send the same ones. Serve `frontend/dist` from the same origin with `/api` forwarded to the backend (reverse proxy), or build it with
 `VITE_API_URL` and set `CORS_ORIGINS`. To try that locally: `API_PROXY_TARGET=http://localhost:3000 npx vite preview`
 in `frontend/`. Without a secret of at least 32 characters the server refuses to start in production; `/healthz`
 (alive) and `/readyz` (database reachable) are for the host's health checks.

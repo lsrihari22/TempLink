@@ -58,6 +58,8 @@ jobs:
       - run: docker compose up -d --build --wait
       - run: curl -fsS http://localhost:8080/readyz
       - run: curl -fsS http://localhost:8080/api/config
+      - run: curl -fsSI http://localhost:8080/ | grep -i "^content-security-policy:.*script-src 'self';.*frame-ancestors 'none'"
+      - run: curl -fsS http://localhost:8080/ | grep 'content="http://localhost:8080/og.png"'
       - run: |
           echo "hello from ci" > hello.txt
           token=$(curl -fsS -F files=@hello.txt http://localhost:8080/api/upload | jq -r .data.token)

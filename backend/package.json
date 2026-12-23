@@ -17,16 +17,16 @@
     "studio": "prisma studio"
   },
   "dependencies": {
-    "@prisma/client": "^6.15.0",
+    "@prisma/client": "^6.19.3",
     "@templink/shared": "workspace:*",
     "archiver": "^8.0.0",
     "cors": "^2.8.5",
-    "express": "^5.1.0",
-    "express-rate-limit": "^8.1.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "file-type": "^22.3.0",
     "helmet": "^8.1.0",
-    "morgan": "^1.10.1",
-    "multer": "^2.0.2"
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",
@@ -40,7 +40,7 @@
     "eslint": "^9.35.0",
     "fflate": "^0.8.3",
     "globals": "^16.3.0",
-    "prisma": "^6.15.0",
+    "prisma": "^6.19.3",
     "supertest": "^7.3.2",
     "tsx": "^4.20.5",
     "typescript": "~5.8.3",
