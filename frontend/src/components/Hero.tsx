@@ -11,11 +11,12 @@ export default function Hero() {
   return (
     <section aria-labelledby="hero-title" className="pb-2 text-center sm:pb-4 sm:pt-4">
       <h1 id="hero-title" className="text-balance text-3xl font-bold tracking-tight text-fg sm:text-5xl">
-        Send files with a{' '}
-        <span className="text-brand-600 dark:text-brand-400">temporary link</span>
+        Send a file.{' '}
+        <span className="block text-brand-600 dark:text-brand-400">Set when the link expires.</span>
       </h1>
       <p className="mx-auto mt-3 max-w-xl text-pretty text-base text-fg-soft sm:mt-4 sm:text-lg">
-        Upload your files, send the link, and TempLink deletes them when time runs out. Nobody needs an account.
+        Upload your files and share the link. People can download them until the link expires, then we remove them from our
+        server. No account needed.
       </p>
       <ul className="mt-5 hidden flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-medium text-fg-soft sm:flex">
         {POINTS.map(({ icon: Icon, text }) => (
