@@ -8,7 +8,7 @@ Add a password if you like. No accounts, nothing left behind.
 &nbsp;TypeScript · React 19 · Express 5 · PostgreSQL · Prisma · Tailwind · 232 automated tests
 
 <p align="center">
-  <img src="docs/screenshots/1-upload.png" alt="Upload form with three files, a description, sender name and download limit (dark theme)" width="49%">
+  <img src="docs/screenshots/1-upload.png" alt="Home page with the intro and an upload form holding three files, one with a description (dark theme)" width="49%">
   <img src="docs/screenshots/3-download-light.png" alt="Download page with image and PDF previews and per-file download counters (light theme)" width="49%">
 </p>
 
