@@ -1203,4 +1203,69 @@ describe('API integration', { skip: TEST_DB ? false : 'TEST_DATABASE_URL not set
     assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 200, 200]);
     assert.equal(await prisma.report.count({ where: { shareToken: token } }), 1);
   });
+
+  it('a takedown that cannot delete a file says so, stays on the admin list and can be repeated', async () => {
+    const token = await uploadToken({}, THREE_FILES);
+    await report(token, { reason: 'illegal' });
+    const [stuck, ...others] = await shareFiles(token);
+    const blob = path.join(TEST_STORAGE, stuck.storagePath);
+    fs.rmSync(blob);
+    fs.mkdirSync(blob);
+
+    const first = await admin('post', `/shares/${token}/remove`);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.data.failedFiles, 1);
+    assert.equal(first.body.data.resolvedReports, 0);
+    for (const f of others) assert.equal(await blobExists(f.storagePath), false);
+    assert.equal((await download(token)).body.error.code, 'REMOVED');
+    const [listed] = (await admin('get', '/reports')).body.data.shares;
+    assert.equal(listed.status, 'removed');
+
+    fs.rmdirSync(blob);
+    const second = await admin('post', `/shares/${token}/remove`);
+    assert.equal(second.body.data.failedFiles, 0);
+    assert.equal(second.body.data.resolvedReports, 1);
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+    const records = await prisma.report.findMany({ where: { shareToken: token } });
+    assert.deepEqual(records.map((r) => [r.reason, r.resolution]), [['illegal', 'removed']]);
+  });
+
+  it('password guessing from many addresses of one IPv6 network shares one limit', async () => {
+    const token = await uploadToken({ password: 'secret123' });
+    const guess = (ip: string, password = 'wrong-guess') => unlock(token, password).set('X-Forwarded-For', ip);
+    for (let i = 1; i <= 10; i++) assert.equal((await guess(`2001:db8:1:2:${i}::${i}`)).status, 401);
+    assert.equal((await guess('2001:db8:1:ff::99', 'secret123')).status, 429);
+    assert.equal((await guess('2001:db8:1:100::1', 'secret123')).status, 200);
+
+    for (let i = 0; i < 10; i++) assert.equal((await guess('::ffff:203.0.113.7')).status, 401);
+    assert.equal((await guess('203.0.113.7')).status, 429);
+    assert.equal((await guess('203.0.113.8', 'secret123')).status, 200);
+  });
+
+  it('after a failed takedown the reports cannot be dismissed; the cleanup job finishes it and records "removed"', async () => {
+    const token = await uploadToken();
+    await report(token, { reason: 'malware' });
+    const [stuck] = await shareFiles(token);
+    const blob = path.join(TEST_STORAGE, stuck.storagePath);
+    fs.rmSync(blob);
+    fs.mkdirSync(blob);
+    assert.equal((await admin('post', `/shares/${token}/remove`)).body.data.failedFiles, 1);
+
+    const dismissed = await admin('post', `/shares/${token}/dismiss`);
+    assert.equal(dismissed.status, 410);
+    assert.equal(dismissed.body.error.code, 'REMOVED');
+
+    await prisma.share.update({ where: { token }, data: { deletedAt: new Date(Date.now() - 48 * 3_600_000) } });
+    await prisma.report.updateMany({ data: { createdAt: new Date(Date.now() - 91 * 86_400_000) } });
+    await runCleanup();
+    assert.equal((await admin('get', '/reports')).body.data.shares.length, 1);
+
+    await prisma.report.updateMany({ data: { createdAt: new Date() } });
+    fs.rmdirSync(blob);
+    await runCleanup();
+    assert.equal(await prisma.share.findUnique({ where: { token } }), null);
+    assert.deepEqual((await admin('get', '/reports')).body.data.shares, []);
+    const records = await prisma.report.findMany({ where: { shareToken: token } });
+    assert.deepEqual(records.map((r) => [r.reason, r.resolution]), [['malware', 'removed']]);
+  });
 });

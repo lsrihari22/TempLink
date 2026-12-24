@@ -152,5 +152,9 @@
 - nginx sends a strict Content-Security-Policy with the site (only the site's own scripts, styles and connections; no embedding in other sites) and `X-Frame-Options: DENY` (`docker/security-headers.conf`). The small theme script moved from `index.html` to `public/theme.js`, so no inline script is needed.
 - CI's `docker` job checks the policy header and the link preview image address.
 
+## Takedown errors and IPv6 password limit (follow-up)
+- If a file can't be deleted during a takedown, the answer has `failedFiles`, the admin page shows a warning instead of "its files deleted", and the link's reports stay open so it remains listed with **Delete files again**. If nobody retries, the cleanup job does, and then closes the reports as removed; they can't be dismissed. The link itself stops working either way.
+- Password attempts are counted per IPv6 network (/56) instead of per single address, so rotating addresses no longer avoids the limit of 10.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`; then `add_reports`; then `keep_reports`.

@@ -1,6 +1,6 @@
 import { prisma } from '../database/client.js';
 import { storageService } from '../services/storageService.js';
-import { purgeOldReports } from '../services/reportService.js';
+import { purgeOldReports, purgeShare } from '../services/reportService.js';
 import { env } from '../env.js';
 
 type CleanupOptions = {
@@ -187,7 +187,7 @@ async function processBatch(shares: ShareBlobs[], stats: CleanupStats, action: '
         stats.blobDeleted += 1;
       }
       if (action === 'purge') {
-        await prisma.share.delete({ where: { token: share.token } });
+        await purgeShare(share.token);
         stats.purged += 1;
       } else {
         await prisma.share.update({ where: { token: share.token }, data: { isDeleted: true, deletedAt: new Date() } });
