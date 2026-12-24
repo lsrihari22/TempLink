@@ -159,5 +159,8 @@
 - If a file can't be deleted during a takedown, the answer has `failedFiles`, the admin page shows a warning instead of "its files deleted", and the link's reports stay open so it remains listed with **Delete files again**. If nobody retries, the cleanup job does, and then closes the reports as removed; they can't be dismissed. The link itself stops working either way.
 - Password attempts are counted per IPv6 network (/56) instead of per single address, so rotating addresses no longer avoids the limit of 10.
 
+## Browser test of the Docker site (follow-up)
+- `pnpm --filter e2e e2e:docker` opens the site from `docker compose up` in Chrome and uses its main features. It fails if the Content-Security-Policy blocks something the pages use, and names what was blocked. CI's `docker` job runs it.
+
 ## Migration
 Run `pnpm --filter backend migrate:dev` (or `migrate:deploy`): adds `passwordHash`, `deletedAt`, `lastDownloadAt`, `deleteKeyHash`; then `multi_file_shares` (renames `files` → `shares`, adds `share_files`, keeps data); then `add_sender_name`; then `add_file_description`; then `add_burn_after_reading`; then `add_file_thumbnails`; then `add_encrypted_manifest`; then `add_reports`; then `keep_reports`.
