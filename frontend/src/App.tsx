@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Routes, Route, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { CircleCheck, ShieldCheck } from 'lucide-react'
+import Hero from './components/Hero'
 import FileUpload from './components/FileUpload'
 import FileDownload from './components/FileDownload'
 import LinkManager from './components/LinkManager'
@@ -120,6 +121,7 @@ const App = () => {
             path="/"
             element={
               <div className="space-y-6">
+                <Hero />
                 <FileUpload onSuccess={handleUploaded} />
                 {deletedName && (
                   <p
@@ -177,8 +179,8 @@ const App = () => {
         </Routes>
       </main>
 
-      <footer className="pb-8 text-center text-xs text-fg-muted">
-        TempLink · files are deleted when their link expires ·{' '}
+      <footer className="px-4 pb-8 text-center text-xs text-fg-muted">
+        TempLink · files are removed from our server when their link expires ·{' '}
         <Link to="/terms" className="underline-offset-2 hover:text-fg-soft hover:underline">
           Terms &amp; privacy
         </Link>

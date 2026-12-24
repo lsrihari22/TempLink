@@ -147,6 +147,9 @@
 - New pages open at the top; every page has its own tab title (file names are never put there, so they don't end up in the browser history); ended links have a headline that says what happened.
 - Open Graph / Twitter tags and `og.png` for link previews in chats. nginx fills in the site's address.
 
+## Home page intro (follow-up)
+- The home page opens with a short intro (`Hero.tsx`) that says what TempLink does, above the upload form. On phones it leaves out the feature list, so the drop zone stays on the first screen.
+
 ## Security updates (follow-up)
 - Updated packages with known vulnerabilities: `multer` 2.5, `express` 5.3, `express-rate-limit` 8.7, `morgan` 1.12, `axios` 1.23, `react-router-dom` 7.18, Prisma 6.19, plus `proxy-addr`, `body-parser`, `qs` and `path-to-regexp` underneath. `pnpm audit --prod` went from 88 findings to 4, all in packages pinned by the Prisma command line tool and `archiver`.
 - nginx sends a strict Content-Security-Policy with the site (only the site's own scripts, styles and connections; no embedding in other sites) and `X-Frame-Options: DENY` (`docker/security-headers.conf`). The small theme script moved from `index.html` to `public/theme.js`, so no inline script is needed.

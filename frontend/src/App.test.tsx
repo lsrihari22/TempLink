@@ -115,4 +115,23 @@ describe('home page', () => {
     expect(screen.getByRole('heading', { name: 'How it works' })).toBeInTheDocument()
     expect(screen.getByText('No account needed')).toBeInTheDocument()
   })
+
+  it('explains the site at the top of the home page only', () => {
+    vi.mocked(api.getConfig).mockResolvedValue({ data: CONFIG })
+    const at = (path: string) =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+        </MemoryRouter>,
+      )
+    const home = at('/')
+    const title = screen.getByRole('heading', { level: 1 })
+    expect(title).toHaveTextContent('Send a file. Set when the link expires.')
+    const upload = screen.getByRole('heading', { level: 2, name: 'Share files' })
+    expect(title.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    home.unmount()
+
+    at('/terms')
+    expect(screen.queryByText(/Send a file/)).not.toBeInTheDocument()
+  })
 })
