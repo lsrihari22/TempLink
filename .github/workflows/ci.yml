@@ -73,7 +73,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - run: pnpm install --frozen-lockfile --filter e2e
       - name: Use the site in a browser with its security policy on
         id: browser

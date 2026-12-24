@@ -244,8 +244,8 @@ against `TEST_DATABASE_URL`, so it never touches your dev servers or data.
 First time only: `pnpm --filter e2e exec playwright install chromium`.
 
 `pnpm --filter e2e e2e:docker` opens the running Docker site (`docker compose up -d`, http://localhost:8080, or
-`DOCKER_SITE_URL`) in a browser and fails if the Content-Security-Policy blocks anything. It uploads three small test
-shares to that site, so don't run it against one with real users.
+`DOCKER_SITE_URL`) in a browser and fails if the Content-Security-Policy blocks something its pages use. It uploads three small
+test shares to that site, so don't run it against one with real users, and the upload limit allows three runs per 15 minutes.
 
 ## Known limitations / roadmap
 
