@@ -67,6 +67,24 @@ jobs:
           echo "hello from ci" > hello.txt
           token=$(curl -fsS -F files=@hello.txt http://localhost:8080/api/upload | jq -r .data.token)
           test "$(curl -fsS http://localhost:8080/api/file/$token/download)" = "hello from ci"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter e2e
+      - name: Use the site in a browser with its security policy on
+        id: browser
+        run: pnpm --filter e2e e2e:docker
+      - name: Keep the Playwright traces when the browser test fails
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-site-traces
+          path: e2e/test-results
+          retention-days: 7
       - run: DOMAIN=localhost docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
       - run: curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 https://localhost/readyz
       - run: test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = "308"
