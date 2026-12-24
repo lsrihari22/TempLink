@@ -180,7 +180,7 @@ const App = () => {
       </main>
 
       <footer className="pb-8 text-center text-xs text-fg-muted">
-        TempLink · files are deleted when their link expires ·{' '}
+        TempLink · files are removed from our server when their link expires ·{' '}
         <Link to="/terms" className="underline-offset-2 hover:text-fg-soft hover:underline">
           Terms &amp; privacy
         </Link>

@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: CloudUpload, title: 'Upload', text: 'Drop, paste or pick your files. They all go behind one private link.' },
   { icon: Link2, title: 'Share', text: 'Copy the link, show the QR code, or send it straight to email or WhatsApp.' },
-  { icon: Hourglass, title: 'It disappears', text: 'When time runs out or the downloads are used up, the files are deleted.' },
+  { icon: Hourglass, title: 'The link expires', text: 'When time runs out or the downloads are used up, we remove the files from our server.' },
 ]
 
 const PROMISES: { icon: LucideIcon; text: string }[] = [

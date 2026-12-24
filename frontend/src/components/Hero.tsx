@@ -1,10 +1,10 @@
-import { Hourglass, ListChecks, Lock } from 'lucide-react'
+import { ListChecks, Lock, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 const POINTS: { icon: LucideIcon; text: string }[] = [
-  { icon: Hourglass, text: 'Choose when it expires' },
   { icon: ListChecks, text: 'Limit the downloads' },
   { icon: Lock, text: 'Add a password' },
+  { icon: ShieldCheck, text: 'Optional end-to-end encryption' },
 ]
 
 export default function Hero() {
