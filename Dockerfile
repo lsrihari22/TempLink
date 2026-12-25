@@ -41,3 +41,23 @@ COPY --from=frontend-build /app/frontend/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
   CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
+
+FROM backend-build AS demo
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends nginx-light \
+  && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled /etc/nginx/conf.d/*
+COPY docker/demo/nginx.conf /etc/nginx/nginx.conf
+COPY docker/demo/start.sh /usr/local/bin/start-demo
+COPY docker/security-headers.conf /etc/nginx/security-headers.conf
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=frontend-build /app/frontend/dist /usr/share/nginx/html
+RUN sed -i 's#http://backend:3000#http://127.0.0.1:3000#; s/listen 80;/listen 10000;/' /etc/nginx/conf.d/default.conf \
+  && chmod 755 /usr/local/bin/start-demo \
+  && mkdir -p /data/uploads && chown -R node:node /data
+ENV NODE_ENV=production \
+    STORAGE_LOCAL_DIR=/data/uploads
+USER node
+RUN nginx -t
+WORKDIR /app/backend
+EXPOSE 10000
+CMD ["start-demo"]
