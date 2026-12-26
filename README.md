@@ -4,6 +4,8 @@
 when it dies: after a time limit, after a number of downloads, or after the very first one ("burn after reading").
 Add a password if you like. No accounts, nothing left behind.
 
+**[Try the live demo](https://templink-srihari.onrender.com)** (free hosting: the first load can take a minute, and files are removed when it sleeps)
+
 [![CI](https://github.com/lsrihari22/TempLink/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/lsrihari22/TempLink/actions/workflows/ci.yml)
 &nbsp;TypeScript · React 19 · Express 5 · PostgreSQL · Prisma · Tailwind · 232 automated tests
 
